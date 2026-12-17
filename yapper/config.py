@@ -1,0 +1,114 @@
+"""User settings, loaded from ~/.yapper/config.json (env vars / CLI flags win for a run)."""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+CONFIG_PATH = Path.home() / ".yapper" / "config.json"
+VERSION = 2
+
+MODELS = ("base", "tiny", "moonshine", "whisper-gguf", "local-moonshine", "local-whisper-gguf", "local-whisper-ct2")
+PRECISIONS = ("int8", "fp32")
+DEVICES = ("auto", "gpu", "cuda", "cpu")
+
+
+def validate_local_model(model: str, path: str | None) -> str | None:
+    if model not in MODELS:
+        raise ValueError("unsupported speech model")
+    if not model.startswith("local-"):
+        return None
+    if not isinstance(path, str) or not path.strip():
+        raise ValueError("choose a local model file or folder")
+    selected = Path(path).expanduser().resolve()
+    if model == "local-whisper-ct2":
+        if not selected.is_dir() or not all((selected / name).is_file() for name in ("model.bin", "config.json")):
+            raise ValueError("choose a CTranslate2 Whisper folder containing model.bin and config.json")
+    elif not selected.is_file() or selected.suffix.lower() != ".gguf":
+        raise ValueError("choose a GGUF model file")
+    else:
+        with selected.open("rb") as source:
+            if source.read(4) != b"GGUF":
+                raise ValueError("the selected file is not a GGUF model")
+    return str(selected)
+
+
+@dataclass
+class Config:
+    version: int = VERSION
+    model: str = "moonshine"  # streaming English speech model
+    local_model_path: str | None = None
+    precision: str = "int8"    # int8 (small + fast) | fp32 (full precision, larger download)
+    device: str = "auto"       # auto/gpu (GPU if available) | cuda | cpu
+    beam_size: int = 1
+    corrections: dict[str, str] = field(default_factory=dict)
+    vocabulary: list[str] = field(default_factory=list)
+    cleanup_enabled: bool = False
+    cleanup_tone: str = "auto"  # auto | formal | casual | very casual
+    cpu_threads: int = 0       # 0 = auto
+    sample_rate: int = 16000
+    input_device: dict | None = None  # {name, hostapi}; None follows the system default
+
+    hotkey: str = "ctrl_l"     # push-to-talk key (pynput name)
+    min_seconds: float = 0.35  # ignore taps shorter than this
+    postroll_s: float = 0.4    # keep capturing this long after key release (early-release tail)
+    silence_peak: float = 0.02 # ignore captures quieter than this (no speech)
+
+    auto_paste: bool = True
+    trailing_space: bool = True
+    restore_clipboard: bool = False  # legacy setting; transcripts now stay available on clipboard
+
+    mascot: bool = True
+    size: str = "small"        # small | medium | large
+    pos: list | None = None    # saved mascot corner after dragging
+    done_hold_ms: int = 1000
+
+    @classmethod
+    def load(cls) -> "Config":
+        cfg = cls()
+        if CONFIG_PATH.exists():
+            try:
+                data = json.loads(CONFIG_PATH.read_text("utf-8"))
+                if data.get("version", 1) < VERSION:      # v1 file: its model/device no longer apply
+                    for k in ("model", "device", "version"):
+                        data.pop(k, None)
+                for k, v in data.items():
+                    if hasattr(cfg, k):
+                        setattr(cfg, k, v)
+            except Exception as e:
+                print(f"[config] ignoring bad {CONFIG_PATH}: {e}")
+        cfg.model = os.environ.get("YAPPER_MODEL", cfg.model)
+        cfg.precision = os.environ.get("YAPPER_PRECISION", cfg.precision)
+        cfg.device = os.environ.get("YAPPER_DEVICE", cfg.device)
+        if os.environ.get("YAPPER_CLEANUP") in ("0", "1"):
+            cfg.cleanup_enabled = os.environ["YAPPER_CLEANUP"] == "1"
+        for name, allowed, default in (("model", MODELS, "moonshine"), ("precision", PRECISIONS, "int8"),
+                                       ("device", DEVICES, "auto")):
+            if getattr(cfg, name) not in allowed:
+                print(f"[config] unknown {name} {getattr(cfg, name)!r}; using {default!r}")
+                setattr(cfg, name, default)
+        if cfg.cleanup_tone not in ("auto", "formal", "casual", "very casual"):
+            cfg.cleanup_tone = "auto"
+        if cfg.model.startswith("local-"):
+            try:
+                cfg.local_model_path = validate_local_model(cfg.model, cfg.local_model_path)
+            except ValueError as exc:
+                print(f"[config] {exc}; using Moonshine")
+                cfg.model = "moonshine"
+                cfg.local_model_path = None
+        return cfg
+
+    def save(self, *keys: str) -> None:
+        """Persist only the given settings (so one-off CLI flags never get saved)."""
+        data = {}
+        if CONFIG_PATH.exists():
+            try:
+                data = json.loads(CONFIG_PATH.read_text("utf-8"))
+            except Exception:
+                data = {}
+        if data.get("version", 1) < VERSION:
+            data = {k: v for k, v in data.items() if k not in ("model", "device")}
+        data.update({k: getattr(self, k) for k in keys}, version=VERSION)
+        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        CONFIG_PATH.write_text(json.dumps(data, indent=2), "utf-8")

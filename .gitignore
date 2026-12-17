@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+electron/node_modules/
+.npm-cache/
+.yapper-electron/
+venv/
+build/
+dist/
+
+# Yapper runtime cache (model export, config, first-run marker)
+# (users' machines only — never commit)
+.yapper/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Model weights are downloaded on first use and should not be committed.
+# Other models download to ~/.yapper/models/ on first use - never into the repo.
+
+# Optional display fonts supplied under a separate license
+assets/main_font.otf
+assets/Bethany_Elingston.otf

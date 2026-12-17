@@ -1,0 +1,173 @@
+const $ = id => document.getElementById(id);
+const api = window.yapper;
+const paths = {
+ wave:'M2 10v4m4-8v12m4-15v18m4-14v10m4-12v14m4-9v4',
+ home:'M3 10l9-8 9 8v11h-6v-7H9v7H3Z',
+ chart:'M3 3v18h18M8 16V9m5 7V4m5 12v-5',
+ book:'M5 3h15v18H5a2 2 0 0 1 0-4h15M3 19V5q0-2 2-2m3 5h7',
+ pen:'M4 16 17 3l4 4L8 20l-5 1Zm10-10 4 4',
+ gear:'M3 6h5m4 0h9M3 18h10m4 0h4M8 3h4v6H8Zm5 12h4v6h-4Z',
+ search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6',
+ calendar:'M3 5h18v16H3ZM7 3v4m10-4v4M3 10h18',
+ copy:'M9 9h12v12H9ZM5 15H3V3h12v2',
+ delete:'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7',
+ clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 6v6l4 2',
+ flame:'M12 22C3 22 1 13 7 7q0 4 3 4c-1-3 3-5 2-9 10 7 11 19 0 20Z'
+};
+const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>';
+document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon)));
+const titles = {general:'Settings',system:'Settings',privacy:'Settings',dictionary:'Dictionary',writing:'Writing style'};
+function navigate(page) {
+  for (const id of ['home','insights',...Object.keys(titles)]) $(id).hidden = page !== id;
+  $('preferences').hidden = !titles[page];
+  $('heading').textContent = titles[page] || '';
+  document.querySelector('nav').hidden = titles[page] !== 'Settings';
+  document.querySelectorAll('[data-page]').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
+  $('settingsNav').classList.toggle('active',titles[page]==='Settings');
+  window.scrollTo(0,0);
+}
+document.querySelectorAll('[data-page]').forEach(el=>el.onclick=()=>navigate(el.dataset.page));
+api.onNavigate(navigate);
+navigate(location.hash.slice(1)||'home');
+
+const iso = date => [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
+function ago(n) {
+  const d=new Date();
+  d.setDate(d.getDate()-n);
+  return iso(d);
+}
+const pretty = day => new Date(day+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+const num = n=>n.toLocaleString();
+function metrics(id, cards) {
+  $(id).innerHTML=cards.map(([name,value,caption,symbol])=>
+    '<div class="metric"><span class="row">'+name+icon(symbol)+'</span><div>'+value+'</div><small>'+caption+'</small></div>').join('');
+}
+let days=[];
+function insights() {
+  const totals={words:0,seconds:0,clips:0};
+  let previous,run=0,best=0;
+  const counts=new Map();
+  for(const d of days){
+    for(const key of Object.keys(totals)) totals[key]+=d[key];
+    const day=Date.parse(d.day)/86400000;
+    run=day===previous+1 ? run+1 : 1;
+    best=Math.max(run,best);
+    previous=day;
+    counts.set(d.day,d.words);
+  }
+  const {words,seconds,clips}=totals;
+  const streak=counts.has(ago(0))||counts.has(ago(1)) ? run : 0;
+  const speed=seconds ? num(Math.round(60*words/seconds)) : '—';
+  const time=seconds>=3600 ? (seconds/3600).toFixed(1)+' h' : seconds>=60 ? Math.round(seconds/60)+' min' : Math.round(seconds)+' s';
+  const cards=[
+    ['Words dictated',num(words),'All time','book'],
+    ['Dictations',num(clips),num(counts.get(ago(0))||0)+' words today','wave'],
+    ['Current streak',streak+(streak===1?' day':' days'),'Longest · '+best+' days','flame'],
+    ['Dictation speed',speed,'Words per minute','chart']
+  ];
+  metrics('summary',cards);
+  metrics('stats',[cards[2],['Longest streak',best+(best===1?' day':' days'),'Personal best','calendar'],cards[0],cards[3]]);
+  metrics('extra',[cards[1],['Recording time',time,'All saved clips','clock'],['Active days',num(days.length),'All time','calendar'],['Average length',clips?num(Math.round(words/clips)):'—','Words per dictation','pen']]);
+  const series=Array.from({length:112},(_,i)=>{const day=ago(111-i);return {day,n:counts.get(day)||0}});
+  const max=Math.max(1,...series.map(d=>d.n));
+  $('heat').innerHTML=series.map(({day,n})=>'<i title="'+pretty(day)+' · '+num(n)+' words" data-level="'+Math.ceil(n*4/max)+'"></i>').join('');
+  const period=series.slice(-Number($('range').value));
+  const peak=Math.max(1,...period.map(d=>d.n));
+  const points=period.map(({n},i)=>[i*400/(period.length-1),145-136*n/peak]);
+  $('plot').innerHTML='<svg viewBox="0 0 400 150" preserveAspectRatio="none" role="img" aria-label="Daily word counts"><path d="M0 9H400M0 77H400M0 145H400" stroke="#383838"/>'+
+    '<polygon points="0,145 '+points.join(' ')+' 400,145" fill="#ff604516"/><polyline points="'+points.join(' ')+'" fill="none" stroke="#ff6045" stroke-width="2"/>'+
+    points.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="4" fill="#ff6045" fill-opacity="'+(period[i].n?1:0)+'"><title>'+pretty(period[i].day)+' · '+period[i].n+' words</title></circle>').join('')+
+    '</svg><div class="row">'+pretty(period[0].day)+'<span>'+num(period.reduce((s,d)=>s+d.n,0))+' words</span>Today</div>';
+}
+$('range').onchange=insights;
+let toastTimer;
+function notify(message){
+  clearTimeout(toastTimer);
+  $('notice').textContent=message;
+  toastTimer=setTimeout(()=>$('notice').textContent='',3000);
+}
+async function remove(id){
+  const dialog=document.querySelector('dialog');
+  $('question').textContent=id==='all'?'Delete all dictations?':'Delete this dictation?';
+  dialog.returnValue='';
+  dialog.onclose=async()=>{
+    if(dialog.returnValue==='yes') await update('delete',id);
+  };
+  dialog.showModal();
+}
+$('clear').onclick=()=>remove('all');
+function append(row){
+  const date=new Date(row.created);
+  const key=iso(date);
+  if(!$('day-'+key)){
+    const heading=document.createElement('h3');
+    heading.id='day-'+key;
+    heading.textContent=key===ago(0)?'Today':key===ago(1)?'Yesterday':pretty(key);
+    $('records').append(heading);
+  }
+  const el=document.createElement('article');
+  el.innerHTML='<time></time><p></p><div class="actions"><button title="Copy" aria-label="Copy">'+icon('copy')+'</button><button title="Delete" aria-label="Delete">'+icon('delete')+'</button></div>';
+  el.querySelector('time').textContent=date.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+  el.querySelector('p').textContent=row.body;
+  const [copy,del]=el.querySelectorAll('button');
+  copy.onclick=async()=>{await api.library('copy',row.body);notify('Copied to clipboard')};
+  del.onclick=()=>remove(row.id);
+  $('records').append(el);
+}
+let version=0,cursor;
+async function refresh(more=false){
+  const request=++version;
+  const query=$('search').value.trim(),day=$('date').value;
+  $('dateButton').innerHTML=icon('calendar')+pretty(day||ago(0));
+  $('reset').hidden=!(query||day);
+  try{
+    const data=await api.library('read',{query,day,before:more?cursor:null});
+    if(request!==version)return;
+    for(const [id,value] of Object.entries({bar:data.showBar,login:data.login,sounds:data.sounds,save:data.keepHistory})) $(id).checked=value;
+    if(data.unavailable) throw Error('History unavailable');
+    days=data.days;
+    insights();
+    if(!more)$('records').replaceChildren();
+    data.rows.forEach(append);
+    cursor=data.rows.at(-1)?.id;
+    $('more').hidden=!data.more;
+    if(!more&&!data.rows.length){
+      $('records').innerHTML='<div class="empty">'+icon('wave')+(query||day?
+        '<h2>No matching dictations</h2><p>Try another phrase or date.</p>':
+        data.keepHistory?'<h2>Your first dictation starts here</h2><p>Click a text field, hold <strong style="display:inline;margin:0;font-size:inherit" id="shortcut"></strong> and speak. Release to insert.</p>':
+        '<h2>Saving history is off</h2><button id="enable">Manage history</button>')+'</div>';
+      if($('enable'))$('enable').onclick=()=>navigate('privacy');
+      shortcutLabel();
+    }
+  }catch{ $('records').textContent='Could not load local history.'; notify('History unavailable'); }
+}
+function shortcutLabel(){
+  if($('shortcut'))$('shortcut').textContent=hotkey.selectedOptions[0]?.textContent||'your shortcut';
+}
+api.onStatus(shortcutLabel);
+async function update(action,value){
+  try{await api.library(action,value)}catch{notify('Could not save changes')}
+  await refresh();
+}
+for(const id of ['bar','sounds','login','save'])$(id).onchange=()=>update(id,$(id).checked);
+$('more').onclick=()=>refresh(true);
+$('dateButton').onclick=()=>$('date').showPicker();
+$('date').onchange=$('search').oninput=()=>{navigate('home');refresh()};
+$('reset').onclick=()=>{$('date').value=$('search').value='';refresh()};
+api.onLibrary(()=>refresh());
+let today=ago(0);
+setInterval(()=>{if(today!==ago(0)){today=ago(0);refresh()}},60000);
+refresh();
+
+const displayName = $('displayName');
+function personalize(){
+  const name=displayName.value.trim();
+  document.querySelector('#home h1').textContent=name?'Welcome back, '+name:'Welcome back';
+  document.querySelector('.avatar').textContent=Array.from(name)[0]?.toUpperCase()||'Y';
+}
+displayName.value=localStorage.getItem('displayName')??'Amit';
+displayName.oninput=()=>{
+  localStorage.setItem('displayName',displayName.value);
+  personalize();
+};
+personalize();

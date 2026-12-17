@@ -1,0 +1,44 @@
+﻿const {app,BrowserWindow,ipcMain}=require('electron');
+const path=require('node:path');
+const fs=require('node:fs');
+const dir=fs.mkdtempSync(path.join(app.getPath('temp'),'yapper-test-'));
+app.setPath('userData',dir);
+app.whenReady().then(async()=>{
+  const file=path.join(dir,'test.sqlite');
+  let db=require('./history')(file);
+  db.add('Hello <b>world</b>',2);
+  db.close();
+  db=require('./history')(file);
+  ipcMain.handle('library',(_,action,value)=>db.read(value));
+  ipcMain.handle('yapper:snapshot',()=>({ready:true,hotkey:'ctrl_l',devices:[],state:'idle'}));
+  const win=new BrowserWindow({show:false,width:1180,height:810,webPreferences:{preload:path.join(__dirname,'preload.js')}});
+  win.webContents.on('console-message',(_,details)=>console.log(details.message));
+  await win.loadFile(path.join(__dirname,'settings.html'),{hash:'home'});
+  const result=await win.webContents.executeJavaScript(`(async()=>{
+    await refresh();
+    const text=document.querySelector('article p').textContent;
+    document.querySelector('[data-page=insights]').click();
+    const speed=document.querySelector('#stats .metric:last-child div').textContent;
+    const cells=document.querySelectorAll('#heat i').length;
+    document.querySelector('#settingsNav').click();
+    document.querySelector('[data-page=system]').click();
+    return {text,speed,cells,system:!!document.querySelector('#system').offsetWidth,language:!!document.querySelector('#language')};
+  })()`);
+  console.log(result);
+  db.remove('all');
+  if(result.text!=='Hello <b>world</b>'||result.speed!=='60'||result.cells!==112||!result.system||!result.language||db.read().rows.length)throw Error('Dashboard test failed');
+  const setup=new BrowserWindow({show:false,width:860,height:590,webPreferences:{preload:path.join(__dirname,'preload.js')}});
+  await setup.loadFile(path.join(__dirname,'setup.html'));
+  const wizard=await setup.webContents.executeJavaScript(`(()=>{
+    show(2);
+    document.dispatchEvent(new KeyboardEvent('keydown',{code:'ControlLeft',ctrlKey:true,bubbles:true}));
+    const shortcut=$('shortcut').value, tested=!$('key-next').disabled;
+    $('key-next').click();
+    document.querySelector('[data-language=hinglish]').click();
+    return {shortcut,tested,language:selectedLanguage,step};
+  })()`);
+  if(wizard.shortcut!=='ctrl_l'||!wizard.tested||wizard.language!=='hinglish'||wizard.step!==3)throw Error('Setup wizard test failed');
+  db.close();
+  fs.unlinkSync(file);
+  app.quit();
+}).catch(err=>{console.error(err);app.exit(1)});

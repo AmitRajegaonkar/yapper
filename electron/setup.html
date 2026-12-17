@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Set up Yapper</title><link rel="stylesheet" href="setup.css"></head><body>
+<main>
+  <aside><span class="brand">● Yapper</span><small id="progress">Step 1 of 4</small>
+    <div class="intro"><button id="back" hidden>← Back</button><h1 id="title">Allow microphone access</h1><p id="description">Yapper needs your microphone to transcribe speech. Audio stays on your computer.</p></div>
+  </aside>
+  <section class="stage">
+    <div id="permission" class="panel"><h2>Microphone access</h2><p>Choose Allow to test your microphone. Windows may also ask you to permit desktop apps to use it.</p><button id="allow" class="primary">Allow microphone</button><p id="permission-error" role="alert"></p></div>
+    <div id="mic-test" class="panel" hidden><h2>Speak to test your microphone</h2><p>Do the purple bars move when you speak?</p>
+      <div id="meter" aria-label="Microphone volume"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <label>Microphone <select id="microphones"></select></label><p id="mic-error" role="alert"></p>
+      <button id="mic-next" class="primary">Continue</button></div>
+    <div id="shortcut-test" class="panel" hidden><h2>Press your keyboard shortcut</h2><p>Left Ctrl is selected by default. Press a supported key to assign and test it.</p>
+      <select id="shortcut" aria-label="Choose shortcut"><option value="ctrl_l">Left Ctrl</option><option value="ctrl_r">Right Ctrl</option><option value="alt_l">Left Alt</option><option value="alt_r">Right Alt</option><option value="f8">F8</option><option value="f9">F9</option><option value="pause">Pause</option><option value="scroll_lock">Scroll Lock</option></select>
+      <div id="key-display"><kbd id="key-label">Left Ctrl</kbd></div><p id="key-result">Press Left Ctrl to test it.</p>
+      <div class="buttons"><button id="skip-key">Use selected shortcut</button><button id="key-next" class="primary" disabled>Yes, it works</button></div></div>
+    <div id="language-step" class="panel" hidden><h2>What is your preferred language?</h2><p>You can change this later in Settings.</p>
+      <div class="choices"><button data-language="english" class="selected"><strong>English</strong><small>Moonshine Streaming Medium Q8</small></button><button data-language="hinglish"><strong>Hinglish</strong><small>Whisper Tiny Hinglish V2 int8</small></button></div>
+      <button id="finish" class="primary">Finish setup</button><p id="finish-error" role="alert"></p></div>
+  </section>
+</main><script src="setup.js"></script></body></html>

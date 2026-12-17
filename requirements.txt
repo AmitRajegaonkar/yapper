@@ -1,0 +1,8 @@
+# Yapper runtime (no PyTorch). Installed automatically by run.py into ./.venv
+faster-whisper>=1.1    # Whisper on CTranslate2 (pulls ctranslate2 + huggingface_hub)
+transcribe-cpp==0.6.0  # GGUF runtime for Moonshine Streaming Medium
+numpy>=1.24
+av>=11.0,<19          # faster-whisper's file decoder passes metadata_errors, removed in PyAV 19
+sounddevice>=0.4
+pynput>=1.7
+PySide6>=6.6

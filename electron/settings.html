@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Yapper</title><link rel="stylesheet" href="dashboard.css"></head>
+<body>
+<aside>
+  <strong><b data-icon="wave"></b>Yapper</strong>
+  <button data-page="home" data-icon="home">Home</button>
+  <button data-page="insights" data-icon="chart">Insights</button>
+  <button data-page="dictionary" data-icon="book">Dictionary</button>
+  <button data-page="writing" data-icon="pen">Writing style</button>
+  <div class="spacer"></div>
+  <button data-page="general" data-icon="gear" id="settingsNav">Settings</button>
+  <footer><span id="status" class="badge">Starting</span><small>Local engine</small></footer>
+</aside>
+<main>
+<header>
+<label class="search" data-icon="search"><input type="search" id="search" placeholder="Search dictations" aria-label="Search dictations"></label>
+<button id="dateButton" data-icon="calendar"></button><input type="date" id="date" aria-label="Filter dictations by date">
+<button class="avatar" data-page="general" title="Settings">A</button>
+</header>
+<div id="error" role="alert"></div><div id="notice" role="status"></div>
+<section id="home">
+<h1>Welcome back</h1>
+<div id="summary" class="metrics"></div>
+<div class="panel">
+<div class="row"><h2>Dictation history</h2><button id="reset" hidden>Clear filters</button></div>
+<div id="records"></div><button id="more" hidden>Load more</button>
+</div>
+</section>
+<section id="insights" hidden>
+<h1>Insights</h1>
+<div class="metrics" id="stats"></div>
+<div class="charts">
+<div class="panel"><h2>Daily activity</h2><p>Words dictated over 16 weeks</p><div id="heat"></div>
+<div class="legend">Less <i></i><i></i><i></i><i></i><i></i> More</div></div>
+<div class="panel"><div class="row"><h2>Words dictated</h2><select id="range" aria-label="Chart period"><option value="7">7 days</option><option selected value="30">30 days</option><option value="90">90 days</option></select></div><div id="plot"></div></div>
+</div>
+<div class="metrics" id="extra"></div>
+</section>
+<section id="preferences" hidden>
+<h1 id="heading">Settings</h1>
+<nav><button data-page="general">General</button><button data-page="system">System</button><button data-page="privacy">Data &amp; privacy</button></nav>
+<div id="general">
+<section class="card"><h2>Preferred language</h2><p>English uses Moonshine Streaming Medium. Hinglish uses Whisper Tiny Hinglish V2 int8. Changing this reloads the speech engine.</p><select id="language" aria-label="Preferred language"><option value="english">English</option><option value="hinglish">Hinglish</option></select></section>
+<section class="card"><label>Display name<input id="displayName" maxlength="40" placeholder="Your name"></label></section>
+    <section class="card"><h2>Push to talk</h2><p>Hold this key to record. Release it to transcribe and insert.</p><select id="hotkey" aria-label="Push to talk"><option value="ctrl_r">Right Ctrl</option><option value="ctrl_l">Left Ctrl</option><option value="alt_r">Right Alt</option><option value="alt_l">Left Alt</option><option value="f9">F9</option><option value="f8">F8</option><option value="pause">Pause</option><option value="scroll_lock">Scroll Lock</option></select></section>
+    <section class="card"><h2>Microphone</h2><p>Choose the input used for dictation.</p><select id="microphone" aria-label="Microphone"><option>Loading microphones…</option></select></section>
+    <section class="card"><h2>Audio after release</h2><p>Keep a little audio after you release the shortcut to avoid cutting off the final word. Less time feels faster.</p><select id="postroll" aria-label="Audio after release"><option value="0.4">Safe · 0.4 seconds</option><option value="0.2">Fast · 0.2 seconds</option><option value="0">None · fastest, may clip words</option></select></section>
+</div>
+<div id="system" hidden>
+<details class="card"><summary>Advanced model options</summary><h2>Speech model</h2>
+<p>Choose a built-in model or a model already on this computer. Switching reloads the speech engine.</p>
+<select id="speech-model" aria-label="Speech model">
+<option value="moonshine">Moonshine Streaming Medium Q8 ? English ? GGUF</option>
+<option value="whisper-gguf">Whisper Tiny English Q8 (local GGUF file)</option>
+<option value="base">Whisper Base ? English and Hinglish ? CTranslate2</option>
+<option value="tiny">Whisper Tiny ? English and Hinglish ? CTranslate2</option>
+<option value="local-moonshine">Local Moonshine GGUF file</option>
+<option value="local-whisper-gguf">Local Whisper GGUF file, including Tiny</option>
+<option value="local-whisper-ct2">Local Whisper CTranslate2 folder, including Tiny</option>
+</select>
+<p id="model-path">Built-in model</p><button id="choose-model" hidden>Choose model file or folder</button>
+<p>Supported local formats are a Moonshine or Whisper speech <strong>.gguf</strong> file, or a converted Whisper <strong>CTranslate2 folder</strong> with model.bin and config.json. Match the model family in the menu. Standard Whisper .pt, .safetensors, .onnx, and generic LLM GGUF files are not supported.</p>
+</details>
+<section class="card"><h2>App settings</h2>
+<label>Launch in the tray at Windows login<input type="checkbox" id="login"></label>
+<label>Show floating dictation bar<input type="checkbox" id="bar"></label>
+<label>Play a sound after dictation<input type="checkbox" id="sounds"></label></section>
+    <section class="card"><div class="row"><div><h2>Speech engine</h2><p id="model">Loading local model…</p></div></div><p id="device" style="margin-top:10px"></p><select id="compute-device" aria-label="Compute device"><option value="gpu">GPU preferred</option><option value="cpu">CPU only</option></select><p style="margin-top:8px">Changing this restarts the speech engine. The actual backend is shown above. Cleanup 1 always runs on CPU.</p><p id="last-timing" style="margin-top:8px"></p></section>
+</div>
+<div id="privacy" hidden><section class="card"><h2>Local history</h2>
+<label>Save new dictations on this computer<input type="checkbox" id="save"></label>
+<p>History includes text, time and duration. Audio is not saved. Insights use saved entries only.</p>
+<button id="clear">Delete all history</button></section></div>
+<div id="writing" hidden>
+    <section class="card row"><div><h2>Clean up dictation</h2><p>Use Spokenly Cleanup 1 to remove fillers, fix punctuation, and handle spoken corrections after transcription. The model stays loaded while enabled.</p><p id="cleanup-status" style="margin-top:8px"></p></div><input type="checkbox" id="cleanup" aria-label="Clean up dictation"></section>
+    <section class="card"><h2>Writing tone</h2><p>Applied when cleanup is enabled. This model keeps your words; tone mainly changes capitalization and ending punctuation.</p><select id="tone" aria-label="Writing tone"><option value="auto">Auto</option><option value="formal">Formal: capitalized with ending punctuation</option><option value="casual">Casual: capitalized, lighter ending punctuation</option><option value="very casual">Very casual: lowercase opening, no final period</option></select><p style="margin-top:12px">Try it on sample text:</p><textarea id="preview-input" aria-label="Sample text" spellcheck="false">um so I think we should meet on Friday at three pm</textarea><button id="preview-button">Preview cleanup</button><p style="margin-top:12px">Model output</p><div class="preview" id="preview-output" aria-live="polite">Choose a tone and preview the result.</div></section></div>
+<div id="dictionary" hidden>
+    <section class="card"><h2>Recognition vocabulary</h2><p>Names and technical terms, one per line. Used during recognition by Whisper models.</p><textarea id="vocabulary" aria-label="Recognition vocabulary" spellcheck="false" placeholder="C++&#10;GGUF"></textarea><button id="save-vocabulary">Save vocabulary</button></section>
+    <section class="card"><h2>Personal dictionary</h2><p>One replacement per line: what Yapper types = what you want.</p><textarea id="corrections" aria-label="Personal dictionary" spellcheck="false" placeholder="wisper flow = Wispr Flow"></textarea><button id="save-corrections">Save dictionary</button></section></div>
+</section>
+</main>
+<dialog><h2 id="question"></h2><p>This permanently removes the saved text and updates your insights.</p>
+<form method="dialog"><button>Cancel</button><button value="yes" class="danger">Delete</button></form></dialog>
+<script src="settings.js"></script><script src="dashboard.js"></script>
+</body></html>

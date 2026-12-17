@@ -1,0 +1,15 @@
+{
+  "name": "yapper-desktop",
+  "version": "0.1.0",
+  "author": "Amit Rajegaonkar",
+  "private": true,
+  "description": "Offline voice dictation for Windows with local English and Hinglish speech models",
+  "main": "main.js",
+  "scripts": {
+    "start": "node start.js",
+    "smoke": "node smoke.js"
+  },
+  "devDependencies": {
+    "electron": "45.8.1"
+  }
+}

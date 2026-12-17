@@ -1,0 +1,30 @@
+﻿const { DatabaseSync } = require('node:sqlite');
+
+module.exports = function history(file) {
+  const db = new DatabaseSync(file);
+  db.exec(`PRAGMA secure_delete=ON;
+    CREATE TABLE IF NOT EXISTS clips (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL,
+      body TEXT NOT NULL, words INTEGER NOT NULL, seconds REAL NOT NULL
+    )`);
+  const insert = db.prepare('INSERT INTO clips(created, body, words, seconds) VALUES(?,?,?,?)');
+  return {
+    add(text, seconds) {
+      if (text.trim()) insert.run(Date.now(), text.trim(), text.trim().split(/\s+/u).length, seconds || 0);
+    },
+    read({query = '', day = '', before = null} = {}) {
+      const rows = db.prepare(`SELECT * FROM clips WHERE (? IS NULL OR id < ?)
+        AND instr(lower(body), lower(?)) > 0
+        AND (? = '' OR date(created/1000,'unixepoch','localtime') = ?)
+        ORDER BY id DESC LIMIT 51`).all(before,before,query,day,day);
+      const days = db.prepare(`SELECT date(created/1000,'unixepoch','localtime') day,
+        sum(words) words, count(*) clips, sum(seconds) seconds FROM clips GROUP BY day ORDER BY day`).all();
+      return { more: rows.length > 50, rows: rows.slice(0,50), days };
+    },
+    remove(id) {
+      if (id === 'all') db.exec('DELETE FROM clips');
+      else db.prepare('DELETE FROM clips WHERE id=?').run(id);
+    },
+    close() { db.close(); }
+  };
+};
