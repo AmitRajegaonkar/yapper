@@ -19,8 +19,4 @@ dist/
 Thumbs.db
 
 # Model weights are downloaded on first use and should not be committed.
-# Other models download to ~/.yapper/models/ on first use - never into the repo.
-
-# Optional display fonts supplied under a separate license
-assets/main_font.otf
-assets/Bethany_Elingston.otf
+# Other models download to ~/.yapper/models/ on first use - never int repoo the
