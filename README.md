@@ -1,12 +1,55 @@
-# Yapper
+<p align="center">
+  <img src="assets/yapper_logo_transparent.png" alt="Yapper logo" width="160" />
+</p>
 
-**Local voice dictation for Windows.** Hold a shortcut, speak, and Yapper inserts the
-transcript into the app you are using. Speech recognition and optional text cleanup run on
-your computer. Audio is not uploaded.
+<h1 align="center">Yapper</h1>
 
-Yapper supports English and Roman-script Hinglish. The desktop app includes a floating
-dictation pill, setup wizard, history, insights, and settings. This repository is a **source
-checkout**; a Windows installer is not available yet.
+<p align="center"><strong>Speak naturally. Write anywhere.</strong></p>
+
+<p align="center">
+  Local voice dictation for Windows, built for English and Hinglish.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=for-the-badge" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/platform-Windows-0078D4?style=for-the-badge" alt="Windows" />
+  <img src="https://img.shields.io/badge/speech%20recognition-local-5B6CFF?style=for-the-badge" alt="Local speech recognition" />
+</p>
+
+<p align="center">
+  <a href="#quick-start-desktop-app">Get started</a> ?
+  <a href="#features">Features</a> ?
+  <a href="#speech-models">Speech models</a> ?
+  <a href="#troubleshooting">Troubleshooting</a> ?
+  <a href="https://github.com/AmitRajegaonkar/yapper/issues">Report an issue</a>
+</p>
+
+---
+
+Yapper turns your voice into text in the app you're already using. Hold a shortcut, speak,
+and release it to insert your words. Prefer hands-free dictation? Double-tap the shortcut
+to start and stop recording.
+
+Speech recognition and optional text cleanup run on your computer. Audio is not uploaded.
+An internet connection is needed for initial setup and model downloads; subsequent dictation
+runs locally.
+
+> [!NOTE]
+> This repository is a source checkout. A Windows installer is not available yet.
+
+## Features
+
+- **Dictate where you work** ? Insert text into your active app with a configurable shortcut,
+  or use hands-free mode. If insertion is not safe, copy the transcript from the fallback card.
+- **English and Hinglish** ? Choose a local speech model for English or Roman-script Hinglish.
+- **A floating dictation pill** ? See a live waveform while recording and dock the pill where
+  it suits you.
+- **Make it yours** ? Choose your microphone, shortcuts, compute device, recognition
+  vocabulary, and personal dictionary.
+- **Optional local cleanup** ? Improve punctuation, remove fillers, and handle spoken
+  corrections with an on-device cleanup model.
+- **History and insights** ? Search and manage previous dictations, and see activity, word
+  counts, streaks, and dictation speed.
 
 ## Quick start: desktop app
 
@@ -28,10 +71,10 @@ speech model. Later dictation runs locally.
 3. Complete the setup wizard: allow microphone access, check the input level, choose a
    shortcut, and select **English** or **Hinglish**.
 
-Yapper then starts in the system tray with a small floating pill. **Hold your chosen
-shortcut, speak, and release it** to insert text into the active field. Left Ctrl is the
-default shortcut. Left-click the tray icon to open Home; closing Home keeps dictation
-running.
+Yapper then starts in the system tray with a small floating pill. **Hold Left Ctrl, speak,
+and release it** to dictate. For hands-free dictation, **double-tap Left Ctrl to start, then
+double-tap it again to stop**. Both shortcuts can be changed in Settings. Left-click the
+tray icon to open Home; closing Home keeps dictation running.
 
 > Run either the Python tray interface or the Electron interface at one time. Both use the
 > same microphone and shortcut.
@@ -98,8 +141,8 @@ tail reduces the chance of cutting off your last word.
 ## Python launcher and command line
 
 You can use Yapper without Electron. From the repository root, run `python run.py` for the
-Python tray interface, then hold Left Ctrl to dictate. Right-click the tray icon to change
-the microphone or quit.
+Python tray interface. Hold Left Ctrl to dictate, or double-tap Left Ctrl to start and stop
+hands-free dictation. Right-click the tray icon to change the microphone or quit.
 
 | Command | Purpose |
 | --- | --- |

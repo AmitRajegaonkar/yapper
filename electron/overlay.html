@@ -36,6 +36,9 @@
       background:#f4f4f4;
     }
     .processing .wave { opacity:.55; }
+    body.tutorial-highlight .bar {border-color:#ff6045;box-shadow:0 0 0 3px #ff604580;animation:tutorial-pulse 1.2s ease-in-out infinite alternate;}
+    @keyframes tutorial-pulse {from{box-shadow:0 0 0 2px #ff604550}to{box-shadow:0 0 0 5px #ff6045b0}}
+    @media(prefers-reduced-motion:reduce){body.tutorial-highlight .bar{animation:none}}
     @media(prefers-reduced-motion:reduce){.bar,.bar .mic-icon,.wave,.wave i{transition:none}}
   </style>
 </head>

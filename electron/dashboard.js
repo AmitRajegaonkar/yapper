@@ -39,6 +39,20 @@ function playInsights() {
   if (reduceMotion.matches || activePage !== 'insights') return;
   finishInsightMotion();
   const easing = 'cubic-bezier(.23,1,.32,1)';
+  for (const metric of document.querySelectorAll('#stats .metric div, #extra .metric div')) {
+    const value = metric.getAttribute('aria-label') || metric.textContent;
+    metric.setAttribute('aria-label', value);
+    metric.replaceChildren(...Array.from(value).map((char, index) => {
+      if (!/\d/.test(char)) return document.createTextNode(char);
+      const slot = document.createElement('span'); slot.className = 'odometer-slot'; slot.setAttribute('aria-hidden','true');
+      const reel = document.createElement('span'); reel.className = 'odometer-reel';
+      for (let digit=0; digit<=Number(char); digit++) { const cell=document.createElement('span');cell.textContent=digit;reel.append(cell); }
+      reel.style.transform=`translateY(-${Number(char)}em)`;
+      slot.append(reel);
+      insightAnimations.push(reel.animate([{transform:'translateY(0)'},{transform:reel.style.transform}],{duration:560+index*45,easing,fill:'backwards'}));
+      return slot;
+    }));
+  }
   // Reveal complete columns of the calendar in chronological order, with a
   // small overlap between columns. The data itself stays at its final values.
   Array.from($('heat').children).forEach((cell, index) => {
@@ -56,6 +70,7 @@ function navigate(page, pointer = false) {
   for (const id of ['home','insights',...Object.keys(titles)]) $(id).hidden = page !== id;
   $('preferences').hidden = !titles[page];
   $('home-filters').hidden = page !== 'home';
+  $('page-scroll').classList.toggle('home-active', page === 'home');
   $('heading').textContent = titles[page] || '';
   $('pageDescription').textContent = descriptions[page] || '';
   document.querySelector('nav').hidden = titles[page] !== 'Settings';
@@ -189,13 +204,26 @@ async function remove(id){
   dialog.showModal();
 }
 $('clear').onclick=()=>remove('all');
+function updateHistoryDate(){
+  const scroll=document.querySelector('.history-scroll');
+  const markers=$('records').querySelectorAll('.history-day-marker');
+  let current=null;
+  const top=scroll.getBoundingClientRect().top;
+  for(const marker of markers){
+    if(!current || marker.getBoundingClientRect().top <= top + 1) current=marker;
+    else break;
+  }
+  $('history-date').textContent=current?.dataset.label || '';
+}
+document.querySelector('.history-scroll').addEventListener('scroll',updateHistoryDate,{passive:true});
 function append(row){
   const date=new Date(row.created);
   const key=iso(date);
   if(!$('day-'+key)){
-    const heading=document.createElement('h3');
+    const heading=document.createElement('div');
     heading.id='day-'+key;
-    heading.textContent=key===ago(0)?'Today':key===ago(1)?'Yesterday':pretty(key);
+    heading.className='history-day-marker';
+    heading.dataset.label=key===ago(0)?'Today':key===ago(1)?'Yesterday':pretty(key);
     $('records').append(heading);
   }
   const el=document.createElement('article');
@@ -232,7 +260,9 @@ async function refresh(more=false){
       if($('enable'))$('enable').onclick=()=>navigate('privacy');
       updateHistoryShortcutLabel();
     }
-  }catch{ $('records').textContent='Could not load local history.'; notify('History unavailable'); }
+    if(!more) document.querySelector('.history-scroll').scrollTop=0;
+    updateHistoryDate();
+  }catch{ $('records').textContent='Could not load local history.'; updateHistoryDate(); notify('History unavailable'); }
 }
 function updateHistoryShortcutLabel(){
   const binding = currentBindings().hold[0] || currentBindings().toggle[0];
@@ -255,7 +285,7 @@ refresh();
 
 const displayName = $('displayName');
 function personalize(){
-  const name=displayName.value.trim();
+  const name=displayName.value.trim().toLowerCase().replace(/(^|[\s-])\p{L}/gu, match => match.toUpperCase());
   document.querySelector('#home h1').textContent=name?'Welcome back, '+name:'Welcome back';
   document.querySelector('.avatar').textContent=Array.from(name)[0]?.toUpperCase()||'Y';
 }
@@ -272,4 +302,14 @@ displayName.oninput=()=>{
   api.profileName(displayName.value).catch(console.error);
   personalize();
 };
+displayName.onblur=()=>{
+  displayName.value=displayName.value.trim().toLowerCase().replace(/(^|[\s-])\p{L}/gu, match => match.toUpperCase());
+  personalize();
+};
+for (const action of ['export','import']) {
+  $(`history-${action}`).onclick = async () => {
+    try { const result=await api.historyBackup(action); if(result){notify(result); await refresh();} }
+    catch(error){notify(error.message);}
+  };
+}
 personalize();

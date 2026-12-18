@@ -1,4 +1,4 @@
-param([string]$Output = "build\Yapper-Preview-Setup.exe", [switch]$IncludePersonalFonts)
+param([string]$Output = "build\Yapper-Setup.exe", [switch]$IncludePersonalFonts)
 
 $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -20,15 +20,18 @@ Copy-Item 'electron\*.js', 'electron\*.html', 'electron\*.css' (Join-Path $app '
 Copy-Item 'electron\icons' (Join-Path $app 'electron') -Recurse
 Copy-Item 'yapper\*.py' (Join-Path $app 'yapper')
 Copy-Item 'run.py', 'requirements.txt', 'requirements-gpu.txt' $app
-Copy-Item 'assets\yapper-custom-icon.ico' (Join-Path $app 'assets')
+Copy-Item 'assets\yapper-custom-icon.ico', 'assets\yapper_logo_transparent.png' (Join-Path $app 'assets')
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+& $csc /nologo /target:winexe "/out:$(Join-Path $payload 'Uninstall Yapper.exe')" '/win32icon:assets\yapper-custom-icon.ico' /reference:System.Windows.Forms.dll /reference:System.Drawing.dll 'packaging\Uninstaller.cs'
+if ($LASTEXITCODE -ne 0) { throw 'Failed to compile uninstaller.' }
 if ($IncludePersonalFonts) {
     Copy-Item 'assets\main_font.otf', 'assets\Bethany_Elingston.otf' (Join-Path $app 'assets')
 }
-[IO.File]::WriteAllText((Join-Path $app 'package.json'), '{"name":"yapper-preview-design","version":"0.2.0","main":"electron/main.js"}')
+[IO.File]::WriteAllText((Join-Path $app 'package.json'), '{"name":"yapper","version":"1.0.0","main":"electron/main.js"}')
 
 $mainPath = Join-Path $app 'electron\main.js'
 $main = [IO.File]::ReadAllText($mainPath)
-$main = "process.env.YAPPER_DATA_DIR = require('node:path').resolve(__dirname, '..', '..', '..', 'data');`r`nprocess.env.YAPPER_ELECTRON_USER_DATA = require('node:path').join(process.env.YAPPER_DATA_DIR, 'electron');`r`n" + $main
+$main = "process.env.YAPPER_DATA_DIR = require('node:path').resolve(__dirname, '..', '..', '..', 'data');`r`nconst legacyData = require('node:path').resolve(process.env.YAPPER_DATA_DIR, '..', '..', 'Yapper Preview', 'data'); if (!require('node:fs').existsSync(process.env.YAPPER_DATA_DIR) && require('node:fs').existsSync(legacyData)) process.env.YAPPER_DATA_DIR = legacyData; process.env.YAPPER_ELECTRON_USER_DATA = require('node:path').join(process.env.YAPPER_DATA_DIR, 'electron');`r`n" + $main
 $main = $main.Replace("path.join(app.getPath('home'), '.yapper', 'config.json')", "path.join(process.env.YAPPER_DATA_DIR, 'config.json')")
 [IO.File]::WriteAllText($mainPath, $main)
 
@@ -38,14 +41,15 @@ $config = $config.Replace('CONFIG_PATH = Path.home() / ".yapper" / "config.json"
 [IO.File]::WriteAllText($configPath, $config)
 
 Write-Host 'Downloading official Python 3.12 runtime...'
-Invoke-WebRequest -Uri $release -OutFile $archive
+$cachedArchive = Join-Path $project 'build\installer-stage\python-build-standalone.tar.gz'
+if (Test-Path $cachedArchive) { Copy-Item $cachedArchive $archive } else { Invoke-WebRequest -Uri $release -OutFile $archive }
 if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expectedSha256) { throw 'Python archive SHA-256 mismatch.' }
 tar -xzf $archive -C $app
 if ($LASTEXITCODE -ne 0) { throw 'Failed to extract Python runtime.' }
 
 Write-Host 'Compressing installer payload...'
-Compress-Archive -Path (Join-Path $payload '*') -DestinationPath $zip -CompressionLevel Fastest
-$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::CreateFromDirectory($payload, $zip, [IO.Compression.CompressionLevel]::Fastest, $false)
 & $csc /nologo /target:winexe "/out:$stub" '/win32icon:assets\yapper-custom-icon.ico' /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:Microsoft.CSharp.dll 'packaging\PreviewInstaller.cs'
 if ($LASTEXITCODE -ne 0) { throw 'Failed to compile installer stub.' }
 

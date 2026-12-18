@@ -13,6 +13,7 @@ let settings;
 let setup;
 let firstRun = false;
 let tutorialPending = false;
+let tutorialHighlight = false;
 let pendingMicLabel = '';
 let history;
 let keepHistory = true;
@@ -79,10 +80,10 @@ function handleEvent(event) {
       status.devices = event.devices; status.selected = event.selected;
       if (pendingMicLabel) {
         const label = pendingMicLabel.toLowerCase();
-        const matches = event.devices.filter(device => {
-          const name = (device.label || device.name).toLowerCase();
+        const matches = event.devices.filter(device => [device.name, device.label].some(value => {
+          const name = (value || '').toLowerCase().trim();
           return name.length > 3 && label.includes(name);
-        });
+        }));
         if (matches.length === 1) send({command: 'microphone', device: {name: matches[0].name, hostapi: matches[0].hostapi}});
         else status.error = 'Select your microphone in Settings to use the device you tested.';
         pendingMicLabel = '';
@@ -166,7 +167,7 @@ function startBridge() {
       return;
     }
     if (!quitting) {
-      status = { ...status, ready: false, state: 'error', error: `Speech engine stopped (${code}). Restart Yapper.` };
+      status = { ...status, ready: false, state: 'error', error: code === 73 ? 'Another Yapper instance is running. Quit it from the tray, then restart this instance.' : `Speech engine stopped (${code}). Restart Yapper.` };
       if (status.previewState === 'running') {
         status.previewState = 'error';
         status.previewError = 'The speech engine stopped before preview finished.';
@@ -244,7 +245,7 @@ function hideDockGuides() {
   dockGuides = [];
 }
 
-function visibleBar() { return showBar && Date.now() >= hideUntil; }
+function visibleBar() { return tutorialHighlight || (showBar && Date.now() >= hideUntil); }
 function refreshBarVisibility() {
   clearTimeout(hideTimer);
   if (overlay && !overlay.isDestroyed()) {
@@ -358,6 +359,7 @@ function showOsdMenu() {
     if (osdMenu!==win) return;
     win.webContents.send('yapper:osd-menu-data',osdMenuData());
     positionOsdMenu(); win.show();
+    if (tutorialHighlight && settings && !settings.isDestroyed()) settings.webContents.send('tutorial:bar-opened');
   });
   win.on('closed',()=>{if(osdMenu===win){osdMenu=null;closeMicMenu();closeLanguageMenu();clearTimeout(menuTimer);}});
   win.on('blur',closeOsdMenuWhenUnfocused);
@@ -382,6 +384,9 @@ function updateDockPreview(display, dock) {
 }
 function uiPath() { return path.join(app.getPath('userData'), 'ui.json'); }
 let profileName = null;
+function titleCaseName(value) {
+  return value.trim().toLowerCase().replace(/(^|[\s-])\p{L}/gu, match => match.toUpperCase());
+}
 
 function saveUi() {
   try { fs.writeFileSync(uiPath(), JSON.stringify({ showBar, barDock, barDisplayId, keepHistory, sounds, hideUntil, profileName })); }
@@ -391,7 +396,7 @@ function saveUi() {
 function loadUi() {
   try {
     const saved = JSON.parse(fs.readFileSync(uiPath(), 'utf8'));
-    if (typeof saved.profileName === 'string') profileName = saved.profileName;
+    if (typeof saved.profileName === 'string') profileName = titleCaseName(saved.profileName);
     showBar = saved.showBar !== false;
     keepHistory = saved.keepHistory !== false;
     sounds = !!saved.sounds;
@@ -457,9 +462,14 @@ function positionTranscriptCard() {
   const [width, height] = transcriptCard.getSize();
   const bar = overlay && !overlay.isDestroyed() ? overlay.getBounds() : null;
   const center = bar ? bar.x + bar.width / 2 : area.x + area.width / 2;
-  const x = Math.max(area.x + 8, Math.min(Math.round(center - width / 2), area.x + area.width - width - 8));
+  let x = Math.max(area.x + 8, Math.min(Math.round(center - width / 2), area.x + area.width - width - 8));
   const above = bar && bar.y - height - 12 >= area.y + 8;
-  const y = above ? bar.y - height - 12 : area.y + area.height - height - 16;
+  let y = above ? bar.y - height - 12 : area.y + area.height - height - 16;
+  if (bar && (barDock === 'left' || barDock === 'right')) {
+    x = barDock === 'left' ? bar.x + bar.width + 12 : bar.x - width - 12;
+    x = Math.max(area.x + 8, Math.min(x, area.x + area.width - width - 8));
+    y = Math.max(area.y + 8, Math.min(Math.round(bar.y + bar.height / 2 - height / 2), area.y + area.height - height - 8));
+  }
   transcriptCard.setPosition(x, y);
 }
 
@@ -474,11 +484,11 @@ function showTranscriptCard() {
     });
     transcriptCard.loadFile(path.join(__dirname, 'transcript.html'));
     transcriptCard.webContents.on('did-finish-load', () => {
-      transcriptCard.webContents.send('yapper:transcript', lastTranscript);
+      transcriptCard.webContents.send('yapper:transcript', {...lastTranscript, dock: barDock});
     });
     transcriptCard.on('closed', () => { transcriptCard = null; });
   } else {
-    transcriptCard.webContents.send('yapper:transcript', lastTranscript);
+    transcriptCard.webContents.send('yapper:transcript', {...lastTranscript, dock: barDock});
   }
   positionTranscriptCard();
   transcriptCard.showInactive();
@@ -499,7 +509,15 @@ function openSettings(page = 'general') {
   });
   settings.loadFile(path.join(__dirname, 'settings.html'), {hash: page});
   settings.webContents.on('did-finish-load', () => { broadcast(); send({ command: 'microphones' }); });
-  settings.on('closed', () => { if (status.shortcutCapture) send({command:'shortcut_capture',active:false}); settings = null; });
+  settings.on('closed', () => {
+    if (status.shortcutCapture) send({command:'shortcut_capture',active:false});
+    if (tutorialHighlight) {
+      tutorialHighlight = false;
+      if (overlay && !overlay.isDestroyed()) overlay.webContents.send('tutorial:highlight', false);
+      refreshBarVisibility();
+    }
+    settings = null;
+  });
 }
 
 function openSetup() {
@@ -583,10 +601,16 @@ ipcMain.handle('tutorial:pending', (event) => {
   tutorialPending = false;
   return pending;
 });
+ipcMain.on('tutorial:highlight-bar', (event, active) => {
+  if (event.sender !== settings?.webContents) return;
+  tutorialHighlight = active === true;
+  refreshBarVisibility();
+  if (overlay && !overlay.isDestroyed()) overlay.webContents.send('tutorial:highlight', tutorialHighlight);
+});
 ipcMain.handle('yapper:profile-name', (event, value) => {
   if (event.sender !== settings?.webContents) throw Error('Invalid window');
   if (typeof value === 'string') {
-    profileName = value.trim().slice(0, 40);
+    profileName = titleCaseName(value.slice(0, 40));
     saveUi();
   }
   return profileName;
@@ -608,7 +632,7 @@ ipcMain.handle('setup:complete', (event, choice) => {
   try { existing = JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch { /* First installation */ }
   fs.writeFileSync(configFile, JSON.stringify({...existing, version: 2, model: choice.language === 'hinglish' ? 'tiny' : 'moonshine', precision: 'int8', hotkey: choice.hotkey, shortcuts}, null, 2));
   pendingMicLabel = typeof choice.microphoneLabel === 'string' ? choice.microphoneLabel : '';
-  profileName = choice.displayName.trim();
+  profileName = titleCaseName(choice.displayName);
   saveUi();
   firstRun = false;
   tutorialPending = true;
@@ -651,6 +675,28 @@ ipcMain.handle('library', (event, action, value) => {
     login: process.platform === 'win32' && app.getLoginItemSettings({args: loginArgs}).openAtLogin
   };
   saveUi();
+});
+ipcMain.handle('history:backup', async (event, action) => {
+  if (event.sender !== settings?.webContents || !history) throw Error('History unavailable');
+  const filters = [{name:'Yapper SQLite database', extensions:['sqlite']}];
+  if (action === 'export') {
+    const result = await dialog.showSaveDialog(settings, {title:'Export dictation history',defaultPath:`Yapper-history-${new Date().toISOString().slice(0,10)}.sqlite`,filters});
+    if (result.canceled) return null;
+    if (fs.existsSync(result.filePath)) throw Error('Choose a new backup filename.');
+    history.exportDatabase(result.filePath);
+    return 'History exported';
+  }
+  if (action === 'import') {
+    const result = await dialog.showOpenDialog(settings, {title:'Import dictation history',properties:['openFile'],filters});
+    if (result.canceled) return null;
+    const count = history.importDatabase(result.filePaths[0]);
+    const text = history.latest();
+    lastTranscript = text ? {text,pasted:false,reason:''} : null;
+    sendOsdMenuData();
+    updateTray();
+    return `Imported ${count} dictations`;
+  }
+  throw Error('Unknown backup action');
 });
 ipcMain.on('yapper:copy-transcript', () => {
   if (lastTranscript) clipboard.writeText(lastTranscript.text);

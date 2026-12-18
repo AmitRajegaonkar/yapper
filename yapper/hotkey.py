@@ -11,8 +11,8 @@ _MODIFIERS = {"ctrl_l", "ctrl_r", "alt_l", "alt_r", "shift_l", "shift_r", "cmd",
 _MOUSE = {"mouse_middle", "mouse_x1", "mouse_x2"}
 _GROUPS = ("hold", "toggle", "enter")
 _DOUBLE_CTRL = "double_ctrl_l"
-_TAP_SECONDS = 0.20
-_DOUBLE_SECONDS = 0.35
+_TAP_SECONDS = 0.28
+_DOUBLE_SECONDS = 0.50
 _KEYS = set("abcdefghijklmnopqrstuvwxyz0123456789") | _MODIFIERS | {"space", "tab", "pause", "scroll_lock", "insert", "delete", "home", "end", "page_up", "page_down", "up", "down", "left", "right"} | {f"f{i}" for i in range(1, 25)}
 _MODIFIER_VKS = {"ctrl_l":0xA2,"ctrl_r":0xA3,"alt_l":0xA4,"alt_r":0xA5,"shift_l":0xA0,"shift_r":0xA1,"cmd":0x5B,"cmd_r":0x5C}
 
@@ -61,9 +61,14 @@ def validate_shortcuts(value):
 
 def shortcuts_from_config(cfg):
     try:
-        return validate_shortcuts(cfg.shortcuts if cfg.shortcuts is not None else {
-            "hold": [cfg.hotkey], "toggle": [] if cfg.handsfree_hotkey == "none" else [cfg.handsfree_hotkey], "enter": ["mouse_middle"]})
-    except ValueError:
+        bindings = cfg.shortcuts if cfg.shortcuts is not None else {
+            "hold": [cfg.hotkey], "toggle": [] if cfg.handsfree_hotkey == "none" else [cfg.handsfree_hotkey], "enter": ["mouse_middle"]}
+        bindings = {group: list(bindings[group]) for group in _GROUPS}
+        bindings['toggle'] = list(dict.fromkeys(
+            _DOUBLE_CTRL if spec == 'double_ctrl_win' or frozenset(spec.split('+')) == {'ctrl_l', 'cmd'} else spec
+            for spec in bindings['toggle']))
+        return validate_shortcuts(bindings)
+    except (ValueError, TypeError, KeyError, AttributeError):
         return {"hold": ["ctrl_l"], "toggle": [_DOUBLE_CTRL], "enter": ["mouse_middle"]}
 
 
@@ -124,9 +129,11 @@ class HotkeyListener:
             self._pressed.add(name)
             self._generation += 1
             chord = frozenset(self._pressed)
-            double_ctrl = _DOUBLE_CTRL in self._bindings['toggle']
-            if double_ctrl and chord == frozenset({'ctrl_l'}):
+            double_ctrl = _DOUBLE_CTRL in self._bindings['toggle'] and chord == {'ctrl_l'}
+            if double_ctrl:
                 self._ctrl_down_at = time.monotonic()
+                if self._ctrl_tap_at is not None and self._ctrl_down_at - self._ctrl_tap_at > _DOUBLE_SECONDS:
+                    self._ctrl_tap_at = None
             else:
                 self._ctrl_down_at = self._ctrl_tap_at = None
             if self._active_hold and chord != self._active_hold:
@@ -137,7 +144,7 @@ class HotkeyListener:
                 return
             # Modifier-only bindings must wait for the entire chord, including AltGr's synthetic Ctrl.
             if chord <= _MODIFIERS:
-                delay = _TAP_SECONDS if double_ctrl and chord == frozenset({'ctrl_l'}) else .05
+                delay = _TAP_SECONDS if double_ctrl else .05
                 timer = threading.Timer(delay, self._start_modifier, args=(self._generation, chord, action))
                 timer.daemon = True
                 timer.start()
@@ -157,12 +164,12 @@ class HotkeyListener:
             return
         with self._lock:
             name = key_name(key)
-            if name == 'ctrl_l' and self._ctrl_down_at is not None:
+            if name == 'ctrl_l' and self._ctrl_down_at is not None and self._pressed == {'ctrl_l'}:
                 now = time.monotonic()
-                short_tap = now - self._ctrl_down_at < _TAP_SECONDS and self._pressed == {'ctrl_l'} and self._active_hold is None
+                short_tap = now - self._ctrl_down_at < _TAP_SECONDS and self._active_hold is None
                 self._ctrl_down_at = None
                 if short_tap:
-                    if self._ctrl_tap_at is not None and now - self._ctrl_tap_at <= _DOUBLE_SECONDS:
+                    if self._ctrl_tap_at is not None:
                         self._ctrl_tap_at = None
                         self._action('toggle', frozenset({'ctrl_l'}))
                     else:
@@ -223,7 +230,8 @@ class HotkeyListener:
             pressed = msg == 0x020B
         else:
             return True
-        if self._mouse_binding(name, pressed):
+        action = self._match(frozenset({name}))
+        if self._mouse_binding(name, pressed) and action != 'enter':
             self._mouse_listener.suppress_event()
         return True
 

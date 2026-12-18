@@ -90,7 +90,7 @@ function render(data) {
 }
 
 mic.addEventListener('change', () => window.yapper.command({ command: 'microphone', device: JSON.parse(mic.value) }));
-const shortcutGroups = {hold:['Push to talk','Hold to record, release to insert.'],toggle:['Hands-free mode','Double-tap Left Ctrl or use your assigned shortcut to start and stop.'],enter:['Press Enter','Send Enter in the focused application.']};
+const shortcutGroups = {hold:['Push to talk','Hold to record, release to insert.'],toggle:['Hands-free mode','Double-tap Left Ctrl to start and stop, or use your assigned shortcut.'],enter:['Press Enter','Send Enter in the focused application.']};
 const shortcutLabels = {ctrl_l:'Left Ctrl',ctrl_r:'Right Ctrl',alt_l:'Left Alt',alt_r:'Right Alt',shift_l:'Left Shift',shift_r:'Right Shift',cmd:'Left Win',cmd_r:'Right Win',mouse_middle:'Middle Click',mouse_x1:'Mouse Back',mouse_x2:'Mouse Forward',space:'Space',scroll_lock:'Scroll Lock'};
 const defaults = () => ({hold:['ctrl_l'],toggle:['double_ctrl_l'],enter:['mouse_middle']});
 const capturePanel = document.getElementById('shortcut-capture');
@@ -205,7 +205,7 @@ captureSave.onclick = () => {
   if (!editingBinding || !capturedBinding || !current.shortcutCapture || pendingBindings) return;
   const next = structuredClone(currentBindings()), {group,index} = editingBinding;
   const identity = spec => spec.split('+').sort().join('+');
-  if (capturedBinding.split('+').length > 4 || (group !== 'hold' && capturedBinding.split('+').every(k => /^(ctrl|alt|shift|cmd)/.test(k)))) { shortcutError.textContent = 'Use up to four keys, with a non-modifier key for Hands-free or Enter.'; return; }
+  if (capturedBinding.split('+').length > 4 || (group !== 'hold' && capturedBinding.split('+').every(k => /^(ctrl|alt|shift|cmd)/.test(k)))) { shortcutError.textContent = 'Use up to four keys. For hands-free mode, select Left Ctrl or a shortcut containing a non-modifier key.'; return; }
   if (index >= 0) next[group].splice(index,1);
   if (Object.values(next).flat().some(spec => identity(spec) === identity(capturedBinding))) { shortcutError.textContent = 'This shortcut is already assigned.'; return; }
   next[group].splice(index < 0 ? next[group].length : index,0,capturedBinding);

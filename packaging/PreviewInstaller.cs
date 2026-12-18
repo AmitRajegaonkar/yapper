@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 internal static class PreviewInstaller
 {
@@ -25,7 +26,7 @@ internal static class PreviewInstaller
                 ExtractPayload(target, null);
                 return File.Exists(Path.Combine(target, "Yapper.exe")) ? 0 : 1;
             }
-            if (args.Length != 0) throw new ArgumentException("Usage: Yapper-Preview-Setup.exe [/extract destination]");
+            if (args.Length != 0) throw new ArgumentException("Usage: Yapper-Setup.exe [/extract destination]");
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new SetupWindow());
@@ -33,7 +34,7 @@ internal static class PreviewInstaller
         }
         catch (Exception error)
         {
-            MessageBox.Show(error.Message, "Yapper Preview Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(error.Message, "Yapper Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }
@@ -162,7 +163,7 @@ internal static class PreviewInstaller
             install.Text = "Installing...";
             close.Enabled = false;
             error.Text = "";
-            string basePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Yapper Preview");
+            string basePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Yapper");
             string destination = Path.Combine(basePath, "app-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             try
             {
@@ -173,8 +174,22 @@ internal static class PreviewInstaller
                 status.Text = "Creating Python environment...";
                 await Task.Run(() => PrepareDependencies(destination));
                 status.Text = "Creating shortcuts…";
-                CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Yapper Preview.lnk"), executable, destination);
-                CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Yapper Preview.lnk"), executable, destination);
+                CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Yapper.lnk"), executable, destination);
+                CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Yapper.lnk"), executable, destination);
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Yapper"))
+                {
+                    string uninstaller = Path.Combine(destination, "Uninstall Yapper.exe");
+                    if (!File.Exists(uninstaller)) throw new IOException("Installer payload is missing the uninstaller.");
+                    key.SetValue("DisplayName", "Yapper");
+                    key.SetValue("DisplayVersion", "1.0.0");
+                    key.SetValue("Publisher", "Amark Lab");
+                    key.SetValue("URLInfoAbout", "https://www.amarklab.in/");
+                    key.SetValue("DisplayIcon", executable);
+                    key.SetValue("InstallLocation", destination);
+                    key.SetValue("UninstallString", "\"" + uninstaller + "\"");
+                    key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                    key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+                }
                 status.Text = "Opening Yapper…";
                 progressFill.Width = progressTrack.Width;
                 var launch = new ProcessStartInfo(executable) { WorkingDirectory = destination, UseShellExecute = false };

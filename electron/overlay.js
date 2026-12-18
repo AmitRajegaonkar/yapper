@@ -6,6 +6,7 @@ const labels = {
 
 const bars = document.querySelectorAll('.wave i');
 const pill = document.getElementById('bar');
+window.yapper.onTutorialHighlight(active => document.body.classList.toggle('tutorial-highlight', active));
 const heights = Array(bars.length).fill(2);
 const targets = Array(bars.length).fill(2);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');

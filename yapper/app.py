@@ -30,6 +30,7 @@ def main() -> None:
     cfg = Config.load()
     QApplication.setAttribute(Qt.AA_ShareOpenGLContexts, True)
     app = QApplication(sys.argv)
+    app.setWindowIcon(mascot_icon())
     app.setQuitOnLastWindowClosed(False)
 
     mascot = None

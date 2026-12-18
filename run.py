@@ -36,6 +36,27 @@ def log(msg: str) -> None:
     print(f"[yapper] {msg}", flush=True)
 
 
+def acquire_speech_engine_lock():
+    """Allow one interactive speech engine per Windows desktop session."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel.CreateMutexW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.CreateMutexW(None, False, r"Local\YapperSpeechEngine")
+    error = ctypes.get_last_error()
+    if not handle:
+        raise ctypes.WinError(error)
+    if error == 183:  # ERROR_ALREADY_EXISTS
+        kernel.CloseHandle(handle)
+        log("Another Yapper speech engine is running. Quit it before starting this one.")
+        sys.exit(73)
+    return kernel, handle
+
+
 # ---------------------------------------------------------------- python / venv
 def _venv_python() -> Path:
     return VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -267,11 +288,17 @@ def main() -> None:
     if args.transcribe:
         from yapper.transcribe import main as transcribe
         return transcribe(args.transcribe)
-    if args.bridge:
-        from yapper.bridge import main as bridge
-        return bridge()
-    from yapper.app import main as app
-    app()
+    lock = acquire_speech_engine_lock()
+    try:
+        if args.bridge:
+            from yapper.bridge import main as bridge
+            return bridge()
+        from yapper.app import main as app
+        app()
+    finally:
+        if lock is not None:
+            kernel, handle = lock
+            kernel.CloseHandle(handle)
 
 
 if __name__ == "__main__":

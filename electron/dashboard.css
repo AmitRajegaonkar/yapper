@@ -8,6 +8,7 @@ aside,.panel,.card,.metric,dialog{background:var(--panel);border-radius:20px;pad
 aside{min-height:0;display:flex;flex-direction:column;padding:16px;gap:7px;overflow-y:auto}
 aside>strong,button,label,footer,header,.row,nav,.actions,.legend,form{display:flex;align-items:center;gap:10px}
 aside>strong{font-size:19px;letter-spacing:-.5px;margin:4px 8px 22px}
+.brand-logo{display:block;width:140px;max-width:100%;height:auto;flex:none}
 b,.avatar{display:grid;place-items:center;background:var(--accent);color:white;border-radius:9px;width:32px;height:32px}
 svg{width:18px;height:18px;flex:none}
 b svg{width:23px;height:23px}
@@ -30,7 +31,16 @@ footer{border-top:1px solid var(--line);padding:18px 4px 4px;flex-wrap:wrap}
 .error,#error,.danger,#clear{color:#ff907e}
 main{min-width:0;min-height:0;display:flex;flex-direction:column}
 header{gap:12px;position:relative;justify-content:flex-end;min-height:44px;flex:none}
-.page-scroll{flex:1;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:var(--line) transparent;padding:0 2px 2px;scroll-padding:12px;overscroll-behavior:contain}
+.page-scroll{flex:1;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:var(--line) transparent;padding:0 2px 2px;scroll-padding:12px;overscroll-behavior:contain;margin-top:16px}
+.page-scroll.home-active{overflow:hidden;display:flex;flex-direction:column}
+#home:not([hidden]){display:flex;flex:1;min-height:0;flex-direction:column}
+#home .metrics{flex:none}
+.history-panel{flex:1;min-height:0;display:flex;flex-direction:column}
+.history-panel>.row{flex:none}
+.history-heading{display:flex;align-items:baseline;gap:12px;min-width:0}
+#history-date{color:var(--muted);font-size:12px}
+.history-day-marker{height:0}
+.history-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent;padding-right:8px}
 .home-filters{display:flex;align-items:center;gap:12px;flex:1;min-width:0;position:relative}
 .search,#dateButton,.avatar{height:44px;background:var(--panel);border-radius:24px}
 .search{padding:0 16px;flex:1;max-width:460px;min-width:140px;margin-right:auto;color:#ccc}
@@ -47,6 +57,9 @@ p,small,time,.legend{color:var(--muted);font-size:13px;margin:6px 0}
 .metric:nth-child(even) svg{color:var(--violet)}
 .metric div{font-size:clamp(22px,2.3vw,32px);font-weight:600;letter-spacing:-.8px;margin:9px 0 3px;font-variant-numeric:tabular-nums}
 .metric small{font-size:12px}
+.odometer-slot{display:inline-block;height:1em;line-height:1;overflow:hidden;vertical-align:-.08em}
+.odometer-reel{display:flex;flex-direction:column;line-height:1em}
+.odometer-reel>span{height:1em;display:block}
 .row,label{justify-content:space-between}
 .panel>.row{min-height:36px}
 h3{font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#aaa;margin:24px 0 8px}
@@ -104,6 +117,10 @@ nav{margin-bottom:20px}
 .tutorial-keys kbd{background:#121212;border:1px solid var(--line);border-radius:8px;padding:10px 14px;font:600 14px 'Segoe UI',sans-serif;color:var(--violet)}
 #tutorial-practice textarea{width:100%;min-height:100px;background:#121212;border:1px solid var(--line);margin:8px 0;resize:vertical}
 #tutorial-engine{color:var(--violet);font-weight:600}
+.tutorial-example{font-weight:700;font-size:17px;color:#f6f6f6;background:#121212;padding:14px;border-radius:9px;border:1px solid var(--line)}
+#tutorial-feedback{color:var(--violet);min-height:20px}
+#tutorial-bar-demo{padding:24px 16px;text-align:center;background:#121212;border-radius:12px;border:1px solid var(--line)}
+.tutorial-bar-sample{width:52px;height:12px;background:#050505;border:1px solid var(--coral);box-shadow:0 0 0 5px #ff604540;border-radius:999px;margin:0 auto 16px}
 .tutorial-actions{display:flex;justify-content:space-between;gap:12px;margin-top:24px}
 #tutorial-dialog .primary{background:var(--accent);color:#171717;font-weight:650}
 #tutorial-dialog .primary:hover{background:#ff816b}

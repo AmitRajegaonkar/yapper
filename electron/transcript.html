@@ -9,10 +9,14 @@
     html, body { margin: 0; width: 100%; height: 100%; background: transparent; font-family: 'Segoe UI', system-ui, sans-serif; }
     .card { width: 100%; height: 100%; padding: 20px 22px 18px; border-radius: 27px; background: #08090b; color: #f4f4f5; border: 1px solid rgba(255,255,255,.13); display: flex; flex-direction: column; box-shadow: 0 12px 28px rgba(0,0,0,.25); }
     header { display: flex; align-items: center; gap: 10px; min-height: 24px; }
-    .mark { color: #f18363; font-weight: 800; font-size: 18px; letter-spacing: -.12em; }
+    .mark { width:28px;height:28px;border-radius:7px; }
     #message { color: #aaaeb7; font-size: 11px; flex: 1; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #close { width: 27px; height: 27px; border-radius: 50%; border: 1px solid #5b5e64; background: transparent; color: #c6c8cd; font-size: 18px; line-height: 22px; cursor: pointer; }
-    #text { flex: 1; margin: 18px 0 12px; overflow: auto; font-size: 17px; line-height: 1.48; color: #e4e5e9; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #text { flex: 1; min-height:0; margin: 18px 0 12px; overflow: auto; scrollbar-width:none; font-size: 17px; line-height: 1.48; color: #e4e5e9; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #text::-webkit-scrollbar { display:none; }
+    .card { animation:appear 180ms cubic-bezier(.23,1,.32,1);transform-origin:bottom center; }
+    @keyframes appear {from{opacity:0;transform:scale(.92) translateY(8px)}to{opacity:1;transform:scale(1) translateY(0)}}
+    @media(prefers-reduced-motion:reduce){.card{animation:none}}
     footer { display: flex; justify-content: flex-end; }
     #copy { border: 0; border-radius: 12px; padding: 9px 18px; background: #9b9b98; color: white; font: inherit; font-size: 14px; cursor: pointer; }
     #copy:hover { background: #babbb7; }
@@ -20,7 +24,7 @@
 </head>
 <body>
   <div class="card">
-    <header><span class="mark">▥</span><span id="message">Transcript copied to clipboard</span><button id="close" aria-label="Close">×</button></header>
+    <header><img class="mark" src="../assets/yapper-custom-icon.ico" alt="Yapper"><span id="message">Transcript copied to clipboard</span><button id="close" aria-label="Close">×</button></header>
     <div id="text"></div>
     <footer><button id="copy">Copy</button></footer>
   </div>

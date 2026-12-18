@@ -4,7 +4,7 @@
 <title>Yapper</title><link rel="stylesheet" href="dashboard.css"></head>
 <body>
 <aside>
-  <strong><b data-icon="wave"></b>Yapper</strong>
+  <strong><img class="brand-logo" src="../assets/yapper_logo_transparent.png" alt="Yapper"></strong>
   <button data-page="home" data-icon="home">Home</button>
   <button data-page="insights" data-icon="chart">Insights</button>
   <button data-page="dictionary" data-icon="book">Dictionary</button>
@@ -25,9 +25,11 @@
 <section id="home">
 <h1>Welcome back</h1>
 <div id="summary" class="metrics"></div>
-<div class="panel">
-<div class="row"><h2>Dictation history</h2><button id="reset" hidden>Clear filters</button></div>
+<div class="panel history-panel">
+<div class="row"><div class="history-heading"><h2>Dictation history</h2><span id="history-date"></span></div><button id="reset" hidden>Clear filters</button></div>
+<div class="history-scroll">
 <div id="records"></div><button id="more" hidden>Load more</button>
+</div>
 </div>
 </section>
 <section id="insights" hidden>
@@ -76,7 +78,7 @@
 <div id="privacy" hidden><section class="card"><h2>Local history</h2>
 <label>Save new dictations on this computer<input type="checkbox" id="save"></label>
 <p>History includes text, time and duration. Audio is not saved. Insights use saved entries only.</p>
-<button id="clear">Delete all history</button></section></div>
+<button id="clear">Delete all history</button></section><section class="card"><h2>History backup</h2><p>Export your dictations and Insights data to a SQLite file before upgrading. Import a backup to add its dictations to this installation; existing entries are kept and duplicates are skipped.</p><div class="row"><button id="history-export">Export database</button><button id="history-import">Import database</button></div></section></div>
 <div id="writing" hidden>
     <section class="card row"><div><h2>Clean up dictation</h2><p>Use Spokenly Cleanup 1 to remove fillers, fix punctuation, and handle spoken corrections after transcription. The model stays loaded while enabled.</p><p id="cleanup-status" style="margin-top:8px"></p></div><input type="checkbox" id="cleanup" aria-label="Clean up dictation"></section>
     <section class="card"><h2>Writing tone</h2><p>Applied when cleanup is enabled. This model keeps your words; tone mainly changes capitalization and ending punctuation.</p><select id="tone" aria-label="Writing tone"><option value="auto">Auto</option><option value="formal">Formal: capitalized with ending punctuation</option><option value="casual">Casual: capitalized, lighter ending punctuation</option><option value="very casual">Very casual: lowercase opening, no final period</option></select><p style="margin-top:12px">Try it on sample text:</p><textarea id="preview-input" aria-label="Sample text" spellcheck="false">um so I think we should meet on Friday at three pm</textarea><button id="preview-button" class="primary">Preview cleanup</button><p style="margin-top:12px">Model output</p><div class="preview" id="preview-output" aria-live="polite">Choose a tone and preview the result.</div></section></div>
@@ -102,7 +104,7 @@
   <p>Assign keys, combinations, or mouse buttons to each action.</p>
   <div id="shortcut-groups"></div>
   <div id="shortcut-capture" hidden><h3 id="capture-title">Record shortcut</h3><p>Press a key combination, or choose a mouse button below.</p><button id="capture-target" type="button" aria-label="Record shortcut input">Waiting for input…</button><div class="capture-mouse-options"><button type="button" data-mouse-binding="mouse_middle">Middle Click</button><button type="button" data-mouse-binding="mouse_x1">Mouse Back</button><button type="button" data-mouse-binding="mouse_x2">Mouse Forward</button></div><div class="row"><button id="capture-cancel">Cancel</button><button id="capture-save" class="primary" disabled>Save shortcut</button></div></div>
-  <p id="shortcut-help">Assigned mouse buttons take over their normal action while enabled.</p><p id="shortcut-error" role="alert"></p>
+  <p id="shortcut-help">Mouse buttons assigned to Press Enter also keep their normal action. Dictation shortcuts take over their assigned mouse button.</p><p id="shortcut-error" role="alert"></p>
   <div class="row"><button id="shortcut-reset">Reset to default</button><button id="shortcut-done" class="primary">Done</button></div>
 </dialog>
 <dialog id="tutorial-dialog" aria-labelledby="tutorial-title">
@@ -113,10 +115,12 @@
   <div id="tutorial-keys" class="tutorial-keys" hidden></div>
   <div id="tutorial-practice" hidden>
     <p id="tutorial-engine" role="status"></p>
+    <p id="tutorial-example" class="tutorial-example"></p>
     <label for="tutorial-input">Practice here</label>
     <textarea id="tutorial-input" rows="4" placeholder="Click here, then dictate your first sentence."></textarea>
-    <p>Try saying: “I'm ready to use Yapper.”</p>
   </div>
+  <div id="tutorial-bar-demo" hidden><div class="tutorial-bar-sample" aria-hidden="true"></div><p>Look for the coral highlight around your real floating bar. Right-click it to explore its settings.</p></div>
+  <p id="tutorial-feedback" role="status"></p>
   <div class="tutorial-actions"><button id="tutorial-back">Back</button><button id="tutorial-next" class="primary">Continue</button></div>
 </dialog>
 <script src="settings.js"></script><script src="dashboard.js"></script><script src="tutorial.js"></script>
