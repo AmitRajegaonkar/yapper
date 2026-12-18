@@ -190,6 +190,8 @@ class Controller(QObject):
                         print(f"[yapper] cleanup failed; using raw transcript: {e}", flush=True)
                 if text:
                     text = format_spoken_list(text)
+                    from .asr import correct_words
+                    text = correct_words(text, self.cfg.spelling)
                     self.sig_paste.emit(text.rstrip() + " " if self.cfg.trailing_space else text,
                                         target_window, session, audio.size / self.cfg.sample_rate)
                 if released_at is not None:

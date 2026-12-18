@@ -10,8 +10,8 @@
     python run.py --transcribe a.wav    transcribe audio files and exit (no GUI)
 
 First run creates ./.venv and installs the dependencies (plus the CUDA runtime if an NVIDIA GPU
-is found). Needs a python.org Python 3.9-3.13. The Anaconda Python breaks the native libraries on
-Windows, so run.py builds the venv from a python.org Python if one is installed.
+is found). The Windows installer bundles Python 3.12. Running this script from source needs a
+non-Conda Python 3.9-3.13; Anaconda Python can break native libraries on Windows.
 """
 from __future__ import annotations
 
@@ -241,10 +241,17 @@ def main() -> None:
     dev.add_argument("--gpu", action="store_true", help="prefer a GPU (Moonshine selects an available GPU automatically)")
     ap.add_argument("--transcribe", nargs="+", metavar="FILE", help="transcribe audio files and exit")
     ap.add_argument("--bridge", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--install-only", action="store_true", help=argparse.SUPPRESS)
     cleanup = ap.add_mutually_exclusive_group()
     cleanup.add_argument("--cleanup", action="store_true", help="clean up dictated text with a local model")
     cleanup.add_argument("--no-cleanup", action="store_true", help="use the raw transcript")
     args = ap.parse_args()
+    if args.install_only:
+        if not _venv_python().exists() and not _make_venv():
+            sys.exit("Could not create Yapper's Python environment.")
+        _install(str(_venv_python()), False)
+        log("Dependencies ready.")
+        return
     if args.model:
         os.environ["YAPPER_MODEL"] = args.model
     if args.fp32:

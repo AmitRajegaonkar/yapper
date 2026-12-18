@@ -30,6 +30,6 @@ def main(paths: list[str]) -> None:
             except Exception as e:
                 print(f"[yapper] cleanup failed; using raw transcript: {e}", file=sys.stderr)
         print(f"[yapper] {p}  ({len(audio) / cfg.sample_rate:.1f}s audio, {time.time() - t:.2f}s)", file=sys.stderr, flush=True)
-        print(format_spoken_list(text), flush=True)
+        print(asr.correct_words(format_spoken_list(text), cfg.spelling), flush=True)
     if cleaner:
         cleaner.close()

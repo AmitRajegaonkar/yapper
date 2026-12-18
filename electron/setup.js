@@ -1,10 +1,12 @@
 const $ = id => document.getElementById(id);
-const steps = ['permission','mic-test','shortcut-test','language-step'];
-const titles = ['Allow microphone access','Test your microphone','Test your shortcut','Choose your language'];
+const steps = ['permission','mic-test','shortcut-test','shortcut-options','profile-step','language-step'];
+const titles = ['Allow microphone access','Test your microphone','Test your shortcut','Set up shortcuts','Make Yapper yours','Choose your language'];
 const descriptions = [
   'Yapper needs your microphone to transcribe speech. Audio stays on your computer.',
-  'Speak normally and check that the purple bars respond.',
+  'Speak normally and check that the violet bars respond.',
   'Press the selected key to confirm that your keyboard sends it.',
+  'Choose how you want to dictate and send messages.',
+  'Tell us what to call you on this computer.',
   'English uses Moonshine. Hinglish uses the bundled Whisper Tiny Hinglish V2 int8 model.',
 ];
 let step = 0, stream, audioContext, analyser, sample, meterTimer, selectedLanguage = 'english';
@@ -13,8 +15,10 @@ function show(index) {
   steps.forEach((id, i) => $(id).hidden = i !== index);
   $('title').textContent = titles[index];
   $('description').textContent = descriptions[index];
-  $('progress').textContent = `Step ${index + 1} of 4`;
+  $('progress').textContent = `Step ${index + 1} of ${steps.length}`;
+  if (index === 3) $('setup-hold-label').textContent = $('shortcut').selectedOptions[0].textContent;
   $('back').hidden = index === 0;
+  if (steps[index] === 'profile-step') $('setup-name').focus();
 }
 function stopMicrophone() {
   clearInterval(meterTimer);
@@ -82,6 +86,22 @@ document.addEventListener('keydown', event => {
 });
 document.addEventListener('keyup', () => $('key-label').classList.remove('active'));
 $('key-next').onclick = $('skip-key').onclick = () => show(3);
+$('shortcut-options-next').onclick = () => {
+  const chosen = [$('shortcut').value, $('setup-toggle').value, $('setup-enter').value].filter(value => value !== 'none');
+  if (new Set(chosen).size !== chosen.length) {
+    $('setup-shortcut-error').textContent = 'Choose a different shortcut for each action.';
+    return;
+  }
+  $('setup-shortcut-error').textContent = '';
+  show(4);
+};
+$('profile-form').onsubmit = event => {
+  event.preventDefault();
+  const input = $('setup-name');
+  input.value = input.value.trim();
+  if (!input.reportValidity()) return;
+  show(5);
+};
 document.querySelectorAll('[data-language]').forEach(button => button.onclick = () => {
   selectedLanguage = button.dataset.language;
   document.querySelectorAll('[data-language]').forEach(item => item.classList.toggle('selected', item === button));
@@ -94,7 +114,8 @@ $('finish').onclick = async () => {
     const microphoneLabel = $('microphones').selectedOptions[0]?.textContent || '';
     stopMicrophone();
     await new Promise(resolve => setTimeout(resolve, 180));
-    await window.yapper.finishSetup({language:selectedLanguage, hotkey:$('shortcut').value, microphoneLabel});
+    await window.yapper.finishSetup({language:selectedLanguage, displayName:$('setup-name').value.trim(), hotkey:$('shortcut').value, microphoneLabel,
+      shortcuts:{hold:[$('shortcut').value],toggle:$('setup-toggle').value === 'none' ? [] : [$('setup-toggle').value],enter:$('setup-enter').value === 'none' ? [] : [$('setup-enter').value]}});
   }
   catch (error) {
     $('finish-error').textContent = error.message;

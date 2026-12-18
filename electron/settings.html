@@ -8,6 +8,7 @@
   <button data-page="home" data-icon="home">Home</button>
   <button data-page="insights" data-icon="chart">Insights</button>
   <button data-page="dictionary" data-icon="book">Dictionary</button>
+  <button data-page="snippets"><img class="nav-icon" src="icons/clipboard-paste.svg" alt="">Snippets</button>
   <button data-page="writing" data-icon="pen">Writing style</button>
   <div class="spacer"></div>
   <button data-page="general" data-icon="gear" id="settingsNav">Settings</button>
@@ -15,10 +16,11 @@
 </aside>
 <main>
 <header>
-<label class="search" data-icon="search"><input type="search" id="search" placeholder="Search dictations" aria-label="Search dictations"></label>
-<button id="dateButton" data-icon="calendar" aria-label="Filter dictations by date"></button><input type="date" id="date" aria-label="Filter dictations by date">
-<button class="avatar" data-page="general" title="Settings">A</button>
+<div class="home-filters" id="home-filters"><label class="search" data-icon="search"><input type="search" id="search" placeholder="Search dictations" aria-label="Search dictations"></label>
+<button id="dateButton" data-icon="calendar" aria-label="Filter dictations by date"></button><input type="date" id="date" aria-label="Filter dictations by date"></div>
+<button class="avatar" data-page="general" title="Settings">Y</button>
 </header>
+<div id="page-scroll" class="page-scroll">
 <div id="error" role="alert"></div><div id="notice" role="status"></div>
 <section id="home">
 <h1>Welcome back</h1>
@@ -32,7 +34,7 @@
 <h1>Insights</h1>
 <div class="metrics" id="stats"></div>
 <div class="charts">
-<div class="panel"><h2>Daily activity</h2><p>Words dictated over 16 weeks</p><div id="heat"></div>
+<div class="panel"><h2>Daily activity</h2><p>Words dictated over 16 weeks</p><div class="heat-calendar"><div id="heat-months" aria-hidden="true"></div><div id="heat" aria-label="Daily dictated words"></div></div>
 <div class="legend">Less <i></i><i></i><i></i><i></i><i></i> More</div></div>
 <div class="panel"><div class="row"><h2>Words dictated</h2><select id="range" aria-label="Chart period"><option value="7">7 days</option><option selected value="30">30 days</option><option value="90">90 days</option></select></div><div id="plot"></div></div>
 </div>
@@ -45,7 +47,8 @@
 <div id="general">
 <section class="card"><h2>Preferred language</h2><p>English uses Moonshine Streaming Medium. Hinglish uses Whisper Tiny Hinglish V2 int8. Changing this reloads the speech engine.</p><select id="language" aria-label="Preferred language"><option value="english">English</option><option value="hinglish">Hinglish</option></select></section>
 <section class="card"><h2>Display name</h2><p>Used in your welcome message on this computer.</p><input id="displayName" maxlength="40" placeholder="Your name" aria-label="Display name"></section>
-    <section class="card"><h2>Push to talk</h2><p>Hold this key to record. Release it to transcribe and insert.</p><select id="hotkey" aria-label="Push to talk"><option value="ctrl_r">Right Ctrl</option><option value="ctrl_l">Left Ctrl</option><option value="alt_r">Right Alt</option><option value="alt_l">Left Alt</option><option value="f9">F9</option><option value="f8">F8</option><option value="pause">Pause</option><option value="scroll_lock">Scroll Lock</option></select></section>
+<section class="card"><h2>Quick tutorial</h2><p>Learn to dictate, use shortcuts, and find your transcripts.</p><button id="open-tutorial" class="primary">Start tutorial</button></section>
+    <section class="card"><h2>Shortcuts</h2><p>Hold a key to dictate or use hands-free mode to start and stop with a click.</p><div class="row"><span id="shortcut-summary"></span><button id="open-shortcuts">Change</button></div></section>
     <section class="card"><h2>Microphone</h2><p>Choose the input used for dictation.</p><select id="microphone" aria-label="Microphone"><option>Loading microphones…</option></select></section>
     <section class="card"><h2>Audio after release</h2><p>Keep a little audio after you release the shortcut to avoid cutting off the final word. Less time feels faster.</p><select id="postroll" aria-label="Audio after release"><option value="0.4">Safe · 0.4 seconds</option><option value="0.2">Fast · 0.2 seconds</option><option value="0">None · fastest, may clip words</option></select></section>
 </div>
@@ -78,11 +81,43 @@
     <section class="card row"><div><h2>Clean up dictation</h2><p>Use Spokenly Cleanup 1 to remove fillers, fix punctuation, and handle spoken corrections after transcription. The model stays loaded while enabled.</p><p id="cleanup-status" style="margin-top:8px"></p></div><input type="checkbox" id="cleanup" aria-label="Clean up dictation"></section>
     <section class="card"><h2>Writing tone</h2><p>Applied when cleanup is enabled. This model keeps your words; tone mainly changes capitalization and ending punctuation.</p><select id="tone" aria-label="Writing tone"><option value="auto">Auto</option><option value="formal">Formal: capitalized with ending punctuation</option><option value="casual">Casual: capitalized, lighter ending punctuation</option><option value="very casual">Very casual: lowercase opening, no final period</option></select><p style="margin-top:12px">Try it on sample text:</p><textarea id="preview-input" aria-label="Sample text" spellcheck="false">um so I think we should meet on Friday at three pm</textarea><button id="preview-button" class="primary">Preview cleanup</button><p style="margin-top:12px">Model output</p><div class="preview" id="preview-output" aria-live="polite">Choose a tone and preview the result.</div></section></div>
 <div id="dictionary" hidden>
-    <section class="card"><h2>Recognition vocabulary</h2><p>Names and technical terms, one per line. Used during recognition by Whisper models.</p><textarea id="vocabulary" aria-label="Recognition vocabulary" spellcheck="false" placeholder="C++&#10;GGUF"></textarea><button id="save-vocabulary" class="primary">Save vocabulary</button></section>
-    <section class="card"><h2>Personal dictionary</h2><p>One replacement per line: what Yapper types = what you want.</p><textarea id="corrections" aria-label="Personal dictionary" spellcheck="false" placeholder="wisper flow = Wispr Flow"></textarea><button id="save-corrections" class="primary">Save dictionary</button></section></div>
+    <div class="snippet-toolbar"><label class="snippet-search"><input type="search" id="word-search" placeholder="Search dictionary" aria-label="Search dictionary"></label><select id="word-sort" aria-label="Sort dictionary"><option value="recent">Saved order</option><option value="asc">A–Z</option><option value="desc">Z–A</option></select><button id="refresh-words" aria-label="Refresh dictionary">↻</button><button id="import-words">Import</button><input type="file" id="word-file" accept=".txt,.json" hidden><button id="add-word" class="primary">Add new</button></div>
+    <section class="snippet-guide dictionary-guide" id="dictionary-guide"><button id="dismiss-dictionary-guide" aria-label="Dismiss examples">×</button><h2>Make every word yours.</h2><p>Save uncommon names, acronyms and technical terms as recognition hints for supported Whisper models. Add spelling corrections for any speech model.</p><div class="dictionary-examples"><span>GGUF</span><span>AudioBox</span><span>C++</span><span>Moonshine</span></div><button id="guide-add-word">Add vocabulary</button></section>
+    <section class="card snippet-library"><div class="row"><h2>Personal dictionary</h2><small id="word-total"></small></div><div id="word-list"></div><p id="word-empty">No words yet. Add a name or technical term.</p><textarea id="vocabulary" aria-label="Recognition vocabulary" hidden></textarea><button id="save-vocabulary" hidden>Save vocabulary</button></section><p id="word-import-status" role="status"></p></div>
+<div id="snippets" hidden>
+    <div class="snippet-toolbar"><label class="snippet-search"><input type="search" id="snippet-search" placeholder="Search snippets" aria-label="Search snippets"></label><select id="snippet-sort" aria-label="Sort snippets"><option value="recent">Saved order</option><option value="asc">A–Z</option><option value="desc">Z–A</option></select><button id="refresh-snippets" title="Refresh saved snippets" aria-label="Refresh saved snippets">↻</button><button id="import-snippets">Import</button><input type="file" id="snippet-file" accept=".json,application/json" hidden><button id="add-snippet" class="primary">Add new</button></div>
+    <section class="snippet-guide" id="snippet-guide"><button id="dismiss-snippet-guide" aria-label="Dismiss examples" title="Dismiss examples">×</button><h2>Say it once. Use it anytime.</h2><p>Save an email, link, or prompt under a short spoken phrase.</p><div class="snippet-examples"><div><span>my portfolio</span><span aria-hidden="true">→</span><span>https://example.com/portfolio</span></div><div><span>meeting intro</span><span aria-hidden="true">→</span><span>Thanks for making time to meet today.</span></div><div><span>polish prompt</span><span aria-hidden="true">→</span><span>Make this clearer and more concise.</span></div></div><button id="guide-add-snippet">Create a snippet</button></section>
+    <section class="card snippet-library"><div class="row"><h2>Personal snippets</h2><small id="snippet-total"></small></div><div id="snippet-list"></div><p id="snippet-empty">No snippets yet. Add a phrase and its replacement.</p></section><p id="snippet-import-status" role="status"></p>
+    <section class="card" hidden><textarea id="corrections" aria-label="Snippet replacements"></textarea><button id="save-corrections">Save</button></section></div>
 </section>
+</div>
 </main>
-<dialog><h2 id="question"></h2><p>This permanently removes the saved text and updates your insights.</p>
+<div id="heat-tooltip" role="tooltip" hidden></div>
+<dialog id="snippet-dialog"><form id="snippet-form"><h2 id="snippet-title">Add snippet</h2><label>Spoken phrase<input id="snippet-phrase" required maxlength="80" autocomplete="off" placeholder="e.g. my portfolio"></label><label for="snippet-text">Replacement text</label><div class="snippet-editor"><div class="snippet-format" aria-label="Text formatting"><button type="button" data-format="bold" title="Bold (Markdown)"><b>B</b></button><button type="button" data-format="italic" title="Italic (Markdown)"><em>I</em></button><button type="button" data-format="bullet" title="Bullet list">• List</button><button type="button" data-format="number" title="Numbered list">1. List</button><button type="button" data-format="link" title="Link (Markdown)">Link</button></div><textarea id="snippet-text" required maxlength="4000" placeholder="Enter the text to insert…"></textarea></div><div class="snippet-editor-meta"><small>Text and Markdown formatting</small><small id="snippet-count">0 / 4000</small></div><p id="snippet-error" role="alert"></p><div class="row"><button type="button" id="snippet-cancel">Cancel</button><button class="primary" type="submit" id="snippet-save">Add snippet</button></div></form></dialog>
+<dialog id="word-dialog"><form id="word-form"><h2 id="word-title">Add to vocabulary</h2><label class="word-correction-toggle">Correct a misspelling<input type="checkbox" id="word-correction"></label><div id="word-fields"><label id="word-misspelling-field" hidden>Misspelling<input id="word-misspelling" maxlength="60" autocomplete="off"></label><label><span id="word-label">Word or phrase</span><input id="word-input" required maxlength="60" autocomplete="off"></label></div><p id="word-error" role="alert"></p><div class="row"><button type="button" id="word-cancel">Cancel</button><button class="primary" type="submit" id="word-save">Add word</button></div></form></dialog>
+<dialog id="history-delete-dialog"><h2 id="question"></h2><p>This permanently removes the saved text and updates your insights.</p>
 <form method="dialog"><button>Cancel</button><button value="yes" class="danger">Delete</button></form></dialog>
-<script src="settings.js"></script><script src="dashboard.js"></script>
+<dialog id="shortcuts-dialog">
+  <div class="row"><h2>Shortcuts</h2><button id="shortcut-close" aria-label="Close shortcuts">×</button></div>
+  <p>Assign keys, combinations, or mouse buttons to each action.</p>
+  <div id="shortcut-groups"></div>
+  <div id="shortcut-capture" hidden><h3 id="capture-title">Record shortcut</h3><p>Press a key combination, or choose a mouse button below.</p><button id="capture-target" type="button" aria-label="Record shortcut input">Waiting for input…</button><div class="capture-mouse-options"><button type="button" data-mouse-binding="mouse_middle">Middle Click</button><button type="button" data-mouse-binding="mouse_x1">Mouse Back</button><button type="button" data-mouse-binding="mouse_x2">Mouse Forward</button></div><div class="row"><button id="capture-cancel">Cancel</button><button id="capture-save" class="primary" disabled>Save shortcut</button></div></div>
+  <p id="shortcut-help">Assigned mouse buttons take over their normal action while enabled.</p><p id="shortcut-error" role="alert"></p>
+  <div class="row"><button id="shortcut-reset">Reset to default</button><button id="shortcut-done" class="primary">Done</button></div>
+</dialog>
+<dialog id="tutorial-dialog" aria-labelledby="tutorial-title">
+  <div class="row tutorial-header"><span id="tutorial-step" class="badge"></span><button id="tutorial-close" aria-label="Close tutorial">×</button></div>
+  <div class="tutorial-progress" aria-hidden="true"><span id="tutorial-progress"></span></div>
+  <h2 id="tutorial-title"></h2>
+  <p id="tutorial-description"></p>
+  <div id="tutorial-keys" class="tutorial-keys" hidden></div>
+  <div id="tutorial-practice" hidden>
+    <p id="tutorial-engine" role="status"></p>
+    <label for="tutorial-input">Practice here</label>
+    <textarea id="tutorial-input" rows="4" placeholder="Click here, then dictate your first sentence."></textarea>
+    <p>Try saying: “I'm ready to use Yapper.”</p>
+  </div>
+  <div class="tutorial-actions"><button id="tutorial-back">Back</button><button id="tutorial-next" class="primary">Continue</button></div>
+</dialog>
+<script src="settings.js"></script><script src="dashboard.js"></script><script src="tutorial.js"></script>
 </body></html>

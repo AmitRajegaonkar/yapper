@@ -16,7 +16,7 @@ from . import asr
 from .config import Config, validate_local_model
 from .cleanup import format_spoken_list
 from .controller import Controller
-from .hotkey import HotkeyListener, resolve_key
+from .hotkey import HotkeyListener, resolve_key, shortcuts_from_config, validate_shortcuts
 
 _EMIT_LOCK = threading.Lock()
 
@@ -36,7 +36,7 @@ def main() -> None:
     app.setQuitOnLastWindowClosed(False)
     controller = Controller(cfg, asr.build(cfg))
     hotkey = HotkeyListener(cfg.hotkey, controller.on_hotkey_start, controller.on_hotkey_stop,
-                            controller.cancel_recording)
+                            controller.cancel_recording, bindings=shortcuts_from_config(cfg))
     commands = Commands()
     state = "loading"
 
@@ -52,9 +52,9 @@ def main() -> None:
         if ok:
             hotkey.start()
         emit("ready", ok=ok, model=cfg.model, model_path=cfg.local_model_path, device=controller.asr.device if ok else None,
-             device_setting=cfg.device, hotkey=cfg.hotkey, postroll=cfg.postroll_s,
+             device_setting=cfg.device, hotkey=cfg.hotkey, handsfree_hotkey=cfg.handsfree_hotkey, shortcuts=shortcuts_from_config(cfg), postroll=cfg.postroll_s,
              cleanup=cfg.cleanup_enabled, tone=cfg.cleanup_tone,
-             vocabulary=cfg.vocabulary, corrections=cfg.corrections,
+             vocabulary=cfg.vocabulary, corrections=cfg.corrections, spelling=cfg.spelling,
              error=controller.last_error if not ok else "")
 
     def update_meter() -> None:
@@ -195,18 +195,48 @@ def main() -> None:
                 cfg.vocabulary = list(dict.fromkeys(term.strip() for term in terms if term.strip()))
                 cfg.save("vocabulary")
                 emit("vocabulary", terms=cfg.vocabulary)
+            elif name == "spelling":
+                rules = command.get("rules")
+                if not isinstance(rules, dict) or len(rules) > 100 or any(
+                    not isinstance(key, str) or not isinstance(value, str) or
+                    not key.strip() or not value.strip() or len(key) > 60 or len(value) > 60
+                    for key, value in rules.items()
+                ):
+                    raise ValueError("invalid spelling rules")
+                cfg.spelling = {key.strip().lower(): value.strip() for key, value in rules.items()}
+                cfg.save("spelling")
+                emit("spelling", rules=cfg.spelling)
             elif name == "corrections":
                 rules = command.get("rules")
                 if not isinstance(rules, dict) or len(rules) > 100 or any(
                     not isinstance(key, str) or not isinstance(value, str) or
-                    not key.strip() or not value.strip() or len(key) > 80 or len(value) > 80
+                    not key.strip() or not value.strip() or len(key) > 80 or len(value) > 4000
                     for key, value in rules.items()
                 ):
                     raise ValueError("invalid dictionary rules")
                 cfg.corrections = {key.strip().lower(): value.strip() for key, value in rules.items()}
                 cfg.save("corrections")
                 emit("corrections", rules=cfg.corrections)
+            elif name == "shortcuts":
+                if controller.recorder.recording:
+                    raise RuntimeError("Finish your dictation before changing shortcuts")
+                bindings = validate_shortcuts(command.get("bindings"))
+                hotkey.change_bindings(bindings)
+                cfg.shortcuts = bindings
+                # Keep the legacy label and paste helper compatible with older entry points.
+                cfg.hotkey = bindings["hold"][0] if bindings["hold"] else "ctrl_l"
+                cfg.handsfree_hotkey = bindings["toggle"][0] if bindings["toggle"] else "none"
+                cfg.save("shortcuts", "hotkey", "handsfree_hotkey")
+                emit("shortcuts", bindings=bindings, key=cfg.hotkey)
+            elif name == "shortcut_capture":
+                paused = bool(command.get("active"))
+                if paused and controller.recorder.recording:
+                    raise RuntimeError("Finish dictation before editing shortcuts")
+                hotkey.set_paused(paused)
+                emit("shortcut_capture", active=paused)
             elif name == "hotkey":
+                if controller.recorder.recording:
+                    raise RuntimeError("Finish your dictation before changing shortcuts")
                 key = command.get("key")
                 if not isinstance(key, str):
                     raise ValueError("invalid shortcut")
@@ -215,6 +245,16 @@ def main() -> None:
                 cfg.hotkey = key
                 cfg.save("hotkey")
                 emit("hotkey", key=key)
+            elif name == "handsfree_hotkey":
+                if controller.recorder.recording:
+                    raise RuntimeError("Finish your dictation before changing shortcuts")
+                key = command.get("key")
+                if key not in ("none", "mouse_middle", "f8", "f9", "pause", "scroll_lock"):
+                    raise ValueError("Choose a supported hands-free shortcut")
+                hotkey.change_handsfree(key)
+                cfg.handsfree_hotkey = key
+                cfg.save("handsfree_hotkey")
+                emit("handsfree_hotkey", key=key)
             elif name == "quit":
                 shutdown()
             else:

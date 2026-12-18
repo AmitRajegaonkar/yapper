@@ -16,27 +16,66 @@ const paths = {
 };
 const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>';
 document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon)));
-const titles = {general:'Settings',system:'Settings',privacy:'Settings',dictionary:'Dictionary',writing:'Writing style'};
+const titles = {general:'Settings',system:'Settings',privacy:'Settings',dictionary:'Dictionary',snippets:'Snippets',writing:'Writing style'};
 const descriptions = {
   general:'Choose how Yapper listens and inserts your words.',
   system:'Control startup, the floating bar, and the local speech engine.',
   privacy:'Decide which dictations stay on this computer.',
   dictionary:'Keep names and technical terms accurate in your dictations.',
+  snippets:'Save phrases that expand into text you use often.',
   writing:'Shape how your spoken words become finished text.'
 };
-function navigate(page) {
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let activePage = null, pageAnimation = null, insightAnimations = [];
+let insightDataReady = false, pendingInsightEntrance = false;
+function finishInsightMotion() {
+  for (const animation of insightAnimations) animation.cancel();
+  insightAnimations = [];
+  $('heat-tooltip').hidden = true;
+}
+reduceMotion.addEventListener('change', () => { if (reduceMotion.matches) { finishInsightMotion(); pageAnimation?.cancel(); pendingInsightEntrance = false; } });
+function playInsights() {
+  pendingInsightEntrance = false;
+  if (reduceMotion.matches || activePage !== 'insights') return;
+  finishInsightMotion();
+  const easing = 'cubic-bezier(.23,1,.32,1)';
+  // Reveal complete columns of the calendar in chronological order, with a
+  // small overlap between columns. The data itself stays at its final values.
+  Array.from($('heat').children).forEach((cell, index) => {
+    const column = Math.floor(index / 7);
+    insightAnimations.push(cell.animate([{opacity:0,transform:'scale(.88)'},{opacity:1,transform:'scale(1)'}],
+      {duration:240,delay:column*30,easing,fill:'backwards'}));
+  });
+  const series = $('plot').querySelector('.chart-series');
+  if (series) insightAnimations.push(series.animate(
+    [{clipPath:'inset(0 100% 0 0)'},{clipPath:'inset(0 0 0 0)'}],{duration:690,easing}));
+}
+function navigate(page, pointer = false) {
+  const changed = activePage !== null && activePage !== page;
+  if (changed) { finishInsightMotion(); pageAnimation?.cancel(); pendingInsightEntrance = false; }
   for (const id of ['home','insights',...Object.keys(titles)]) $(id).hidden = page !== id;
   $('preferences').hidden = !titles[page];
+  $('home-filters').hidden = page !== 'home';
   $('heading').textContent = titles[page] || '';
   $('pageDescription').textContent = descriptions[page] || '';
   document.querySelector('nav').hidden = titles[page] !== 'Settings';
   document.querySelectorAll('[data-page]').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
   $('settingsNav').classList.toggle('active',titles[page]==='Settings');
-  window.scrollTo(0,0);
+  activePage = page;
+  if (changed && pointer && !reduceMotion.matches) {
+    const target = titles[page] ? $('preferences') : $(page);
+    pageAnimation = target.animate([{opacity:.85},{opacity:1}],{duration:180,easing:'cubic-bezier(.23,1,.32,1)'});
+    if (page === 'insights') { if (insightDataReady) playInsights(); else pendingInsightEntrance = true; }
+  }
+  if (changed || !pointer) $('page-scroll').scrollTop = 0;
 }
-document.querySelectorAll('[data-page]').forEach(el=>el.onclick=()=>navigate(el.dataset.page));
-api.onNavigate(navigate);
+document.querySelectorAll('[data-page]').forEach(el=>el.onclick=event=>navigate(el.dataset.page,event.detail > 0));
+api.onNavigate(page => {
+  navigate(page);
+  if (page === 'home') $('search').focus({preventScroll:true});
+});
 navigate(location.hash.slice(1)||'home');
+if (activePage === 'home') $('search').focus({preventScroll:true});
 
 const iso = date => [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
 function ago(n) {
@@ -52,6 +91,7 @@ function metrics(id, cards) {
 }
 let days=[];
 function insights() {
+  finishInsightMotion();
   const totals={words:0,seconds:0,clips:0};
   let previous,run=0,best=0;
   const counts=new Map();
@@ -78,16 +118,61 @@ function insights() {
   metrics('extra',[cards[1],['Recording time',time,'All saved clips','clock'],['Active days',num(days.length),'All time','calendar'],['Average length',clips?num(Math.round(words/clips)):'—','Words per dictation','pen']]);
   const series=Array.from({length:112},(_,i)=>{const day=ago(111-i);return {day,n:counts.get(day)||0}});
   const heatLevel=n=>n===0 ? 0 : n<=200 ? 1 : n<=450 ? 2 : n<900 ? 3 : 4;
-  $('heat').innerHTML=series.map(({day,n})=>'<i title="'+pretty(day)+' · '+num(n)+' words" data-level="'+heatLevel(n)+'"></i>').join('');
+  const months = $('heat-months'); months.replaceChildren();
+  let previousMonth = '';
+  for (let column = 0; column < 16; column++) {
+    const date = new Date(series[column * 7].day + 'T12:00:00');
+    const month = date.toLocaleDateString('en-US',{month:'short'});
+    if (month === previousMonth) continue;
+    previousMonth = month;
+    const label = document.createElement('span'); label.textContent = month; label.style.gridColumn = String(column + 1); months.append(label);
+  }
+  const heat = $('heat'); heat.replaceChildren();
+  for (const [index, {day,n}] of series.entries()) {
+    const cell = document.createElement('i');
+    const date = new Date(day+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+    cell.dataset.level = String(heatLevel(n));
+    cell.dataset.label = `${date} · ${num(n)} ${n === 1 ? 'word' : 'words'}`;
+    cell.setAttribute('aria-label', cell.dataset.label); cell.setAttribute('role','img');
+    cell.tabIndex = index === series.length - 1 ? 0 : -1;
+    heat.append(cell);
+  }
   const period=series.slice(-Number($('range').value));
   const peak=Math.max(1,...period.map(d=>d.n));
   const points=period.map(({n},i)=>[i*400/(period.length-1),145-136*n/peak]);
   $('plot').innerHTML='<svg viewBox="0 0 400 150" preserveAspectRatio="none" role="img" aria-label="Daily word counts"><path d="M0 9H400M0 77H400M0 145H400" stroke="#383838"/>'+
-    '<polygon points="0,145 '+points.join(' ')+' 400,145" fill="#ff604516"/><polyline points="'+points.join(' ')+'" fill="none" stroke="#ff6045" stroke-width="2"/>'+
+    '<g class="chart-series"><polygon points="0,145 '+points.join(' ')+' 400,145" fill="#ff604516"/><polyline points="'+points.join(' ')+'" fill="none" stroke="#ff6045" stroke-width="2"/>'+
     points.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="4" fill="#ff6045" fill-opacity="'+(period[i].n?1:0)+'"><title>'+pretty(period[i].day)+' · '+period[i].n+' words</title></circle>').join('')+
-    '</svg><div class="row">'+pretty(period[0].day)+'<span>'+num(period.reduce((s,d)=>s+d.n,0))+' words</span>Today</div>';
+    '</g></svg><div class="row">'+pretty(period[0].day)+'<span>'+num(period.reduce((s,d)=>s+d.n,0))+' words</span>Today</div>';
+  insightDataReady = true;
+  if (pendingInsightEntrance) playInsights();
 }
 $('range').onchange=insights;
+const activityGrid = $('heat');
+const activityTooltip = $('heat-tooltip');
+function showActivityTooltip(cell) {
+  if (!cell.matches('#heat i')) return;
+  activityTooltip.textContent = cell.dataset.label;
+  activityTooltip.hidden = false;
+  const rect = cell.getBoundingClientRect(), tip = activityTooltip.getBoundingClientRect();
+  const left = Math.max(8, Math.min(innerWidth - tip.width - 8, rect.left + rect.width / 2 - tip.width / 2));
+  const top = rect.top - tip.height - 7 >= 8 ? rect.top - tip.height - 7 : rect.bottom + 7;
+  activityTooltip.style.left = `${left}px`; activityTooltip.style.top = `${top}px`;
+}
+activityGrid.addEventListener('pointerover', event => showActivityTooltip(event.target));
+activityGrid.addEventListener('pointerout', () => { activityTooltip.hidden = true; });
+activityGrid.addEventListener('focusin', event => showActivityTooltip(event.target));
+activityGrid.addEventListener('focusout', () => { activityTooltip.hidden = true; });
+activityGrid.addEventListener('keydown', event => {
+  const offset = {ArrowLeft:-7,ArrowRight:7,ArrowUp:-1,ArrowDown:1}[event.key];
+  if (!offset || !event.target.matches('#heat i')) return;
+  event.preventDefault();
+  const cells = Array.from(activityGrid.children);
+  const next = cells[Math.max(0,Math.min(cells.length-1,cells.indexOf(event.target)+offset))];
+  event.target.tabIndex = -1; next.tabIndex = 0; next.focus();
+});
+$('page-scroll').addEventListener('scroll', () => { activityTooltip.hidden = true; }, {passive:true});
+window.addEventListener('resize', () => { activityTooltip.hidden = true; });
 let toastTimer;
 function notify(message){
   clearTimeout(toastTimer);
@@ -95,7 +180,7 @@ function notify(message){
   toastTimer=setTimeout(()=>$('notice').textContent='',3000);
 }
 async function remove(id){
-  const dialog=document.querySelector('dialog');
+  const dialog=$('history-delete-dialog');
   $('question').textContent=id==='all'?'Delete all dictations?':'Delete this dictation?';
   dialog.returnValue='';
   dialog.onclose=async()=>{
@@ -145,14 +230,15 @@ async function refresh(more=false){
         data.keepHistory?'<h2>Your first dictation starts here</h2><p>Click a text field, hold <strong style="display:inline;margin:0;font-size:inherit" id="shortcut"></strong> and speak. Release to insert.</p>':
         '<h2>Saving history is off</h2><button id="enable">Manage history</button>')+'</div>';
       if($('enable'))$('enable').onclick=()=>navigate('privacy');
-      shortcutLabel();
+      updateHistoryShortcutLabel();
     }
   }catch{ $('records').textContent='Could not load local history.'; notify('History unavailable'); }
 }
-function shortcutLabel(){
-  if($('shortcut'))$('shortcut').textContent=hotkey.selectedOptions[0]?.textContent||'your shortcut';
+function updateHistoryShortcutLabel(){
+  const binding = currentBindings().hold[0] || currentBindings().toggle[0];
+  if($('shortcut'))$('shortcut').textContent=binding ? shortcutLabel(binding) : 'your shortcut';
 }
-api.onStatus(shortcutLabel);
+api.onStatus(updateHistoryShortcutLabel);
 async function update(action,value){
   try{await api.library(action,value)}catch{notify('Could not save changes')}
   await refresh();
@@ -173,9 +259,17 @@ function personalize(){
   document.querySelector('#home h1').textContent=name?'Welcome back, '+name:'Welcome back';
   document.querySelector('.avatar').textContent=Array.from(name)[0]?.toUpperCase()||'Y';
 }
-displayName.value=localStorage.getItem('displayName')??'Amit';
+displayName.value=localStorage.getItem('displayName')??'';
+let nameEdited = false;
+api.profileName().then(name => {
+  if (nameEdited) return;
+  if (name !== null) displayName.value = name;
+  personalize();
+}).catch(console.error);
 displayName.oninput=()=>{
+  nameEdited = true;
   localStorage.setItem('displayName',displayName.value);
+  api.profileName(displayName.value).catch(console.error);
   personalize();
 };
 personalize();

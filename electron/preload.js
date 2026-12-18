@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('yapper', {
   onNavigate: callback => ipcRenderer.on('navigate', (_, page) => callback(page)),
   snapshot: () => ipcRenderer.invoke('yapper:snapshot'),
   finishSetup: choice => ipcRenderer.invoke('setup:complete', choice),
+  tutorialPending: () => ipcRenderer.invoke('tutorial:pending'),
+  profileName: value => ipcRenderer.invoke('yapper:profile-name', value),
   chooseModel: model => ipcRenderer.invoke('yapper:choose-model', model),
   command: (value) => ipcRenderer.send('yapper:command', value),
   onStatus: (callback) => {

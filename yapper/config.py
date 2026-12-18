@@ -43,6 +43,7 @@ class Config:
     device: str = "auto"       # auto/gpu (GPU if available) | cuda | cpu
     beam_size: int = 1
     corrections: dict[str, str] = field(default_factory=dict)
+    spelling: dict[str, str] = field(default_factory=dict)
     vocabulary: list[str] = field(default_factory=list)
     cleanup_enabled: bool = False
     cleanup_tone: str = "auto"  # auto | formal | casual | very casual
@@ -51,6 +52,8 @@ class Config:
     input_device: dict | None = None  # {name, hostapi}; None follows the system default
 
     hotkey: str = "ctrl_l"     # push-to-talk key (pynput name)
+    handsfree_hotkey: str = "double_ctrl_l"  # optional click-to-toggle shortcut
+    shortcuts: dict | None = None  # independent lists of hold, toggle and Enter bindings
     min_seconds: float = 0.35  # ignore taps shorter than this
     postroll_s: float = 0.4    # keep capturing this long after key release (early-release tail)
     silence_peak: float = 0.004 # reject near-silence while allowing soft speech

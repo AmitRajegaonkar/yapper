@@ -1,5 +1,5 @@
 const mic = document.getElementById('microphone');
-const hotkey = document.getElementById('hotkey');
+const shortcutsDialog = document.getElementById('shortcuts-dialog');
 const cleanup = document.getElementById('cleanup');
 const tone = document.getElementById('tone');
 const computeDevice = document.getElementById('compute-device');
@@ -57,17 +57,19 @@ function render(data) {
     data.previewState === 'error' ? `Preview failed: ${data.previewError}` :
     data.previewState === 'done' ? data.preview : 'Choose a tone and preview the result.';
   previewButton.disabled = data.previewState === 'running';
-  hotkey.value = data.hotkey || 'ctrl_l';
+  renderShortcuts(data);
   postroll.value = String(data.postroll ?? 0.4);
-  const nextVocabulary = JSON.stringify(data.vocabulary || []);
+  const nextVocabulary = JSON.stringify([data.vocabulary || [], data.spelling || {}]);
   if (nextVocabulary !== vocabularySignature) {
     vocabularySignature = nextVocabulary;
     vocabulary.value = (data.vocabulary || []).join('\n');
+    renderWords(data.vocabulary || []);
   }
   const nextCorrections = JSON.stringify(data.corrections || {});
   if (nextCorrections !== correctionsSignature) {
     correctionsSignature = nextCorrections;
     corrections.value = Object.entries(data.corrections || {}).map(([key, value]) => `${key} = ${value}`).join('\n');
+    renderSnippets(data.corrections || {});
   }
   if (!Array.isArray(data.devices)) return;
   const selected = JSON.stringify(data.selected);
@@ -88,7 +90,136 @@ function render(data) {
 }
 
 mic.addEventListener('change', () => window.yapper.command({ command: 'microphone', device: JSON.parse(mic.value) }));
-hotkey.addEventListener('change', () => window.yapper.command({ command: 'hotkey', key: hotkey.value }));
+const shortcutGroups = {hold:['Push to talk','Hold to record, release to insert.'],toggle:['Hands-free mode','Double-tap Left Ctrl or use your assigned shortcut to start and stop.'],enter:['Press Enter','Send Enter in the focused application.']};
+const shortcutLabels = {ctrl_l:'Left Ctrl',ctrl_r:'Right Ctrl',alt_l:'Left Alt',alt_r:'Right Alt',shift_l:'Left Shift',shift_r:'Right Shift',cmd:'Left Win',cmd_r:'Right Win',mouse_middle:'Middle Click',mouse_x1:'Mouse Back',mouse_x2:'Mouse Forward',space:'Space',scroll_lock:'Scroll Lock'};
+const defaults = () => ({hold:['ctrl_l'],toggle:['double_ctrl_l'],enter:['mouse_middle']});
+const capturePanel = document.getElementById('shortcut-capture');
+const captureTarget = document.getElementById('capture-target');
+const captureSave = document.getElementById('capture-save');
+const shortcutError = document.getElementById('shortcut-error');
+let editingBinding = null, capturedBinding = '', pressedCapture = new Set(), chordCapture = new Set();
+let pendingBindings = null;
+let shortcutSignature = '';
+function currentBindings() {
+  return current.shortcuts || {hold:[current.hotkey || 'ctrl_l'],toggle:current.handsfreeHotkey && current.handsfreeHotkey !== 'none' ? [current.handsfreeHotkey] : [],enter:[]};
+}
+function shortcutLabel(spec) {
+  if (spec === 'double_ctrl_l') return 'Double tap Left Ctrl';
+  return spec.split('+').map(key => shortcutLabels[key] || key.toUpperCase()).join(' + ');
+}
+function renderShortcuts(data) {
+  const bindings = currentBindings();
+  if (pendingBindings && JSON.stringify(bindings) === JSON.stringify(pendingBindings)) {
+    pendingBindings = null;
+    endCapture();
+    return;
+  }
+  if (pendingBindings && data.error) {
+    pendingBindings = null;
+    captureSave.disabled = false;
+  }
+  document.getElementById('shortcut-summary').textContent = Object.values(bindings).flat().length + ' assigned shortcuts';
+  shortcutError.textContent = shortcutsDialog.open ? data.error || '' : '';
+  if (editingBinding && data.shortcutCapture && !capturedBinding && !pressedCapture.size) {
+    captureTarget.textContent = 'Press keys or click a mouse button';
+    captureTarget.focus({preventScroll:true});
+  }
+  if (editingBinding && !pendingBindings) captureSave.disabled = !capturedBinding || !data.shortcutCapture;
+  const busy = !data.ready || ['listening','processing'].includes(data.state);
+  document.getElementById('shortcut-reset').disabled = busy || !!editingBinding;
+  const signature = JSON.stringify([bindings,busy,!!editingBinding]);
+  if (signature === shortcutSignature) return;
+  shortcutSignature = signature;
+  const container = document.getElementById('shortcut-groups'); container.replaceChildren();
+  for (const [group,[title,description]] of Object.entries(shortcutGroups)) {
+    const section = document.createElement('section'); section.className = 'shortcut-row';
+    const intro = document.createElement('div'); const heading = document.createElement('h3'); heading.textContent = title;
+    const copy = document.createElement('p'); copy.textContent = description; intro.append(heading,copy);
+    const list = document.createElement('div'); list.className = 'shortcut-bindings';
+    bindings[group].forEach((spec,index) => {
+      const row = document.createElement('div'); row.className = 'shortcut-binding';
+      const edit = document.createElement('button'); edit.className = 'shortcut-edit'; edit.disabled = busy || !!editingBinding;
+      edit.setAttribute('aria-label',`Edit ${title}: ${shortcutLabel(spec)}`);
+      const label = document.createElement('span'); label.className = 'shortcut-key-label'; label.textContent = shortcutLabel(spec) || 'Unassigned';
+      const pencil = document.createElement('span'); pencil.className = 'shortcut-pencil'; pencil.textContent = '✎'; pencil.setAttribute('aria-hidden','true'); edit.append(label,pencil);
+      edit.onclick = () => beginCapture(group,index);
+      const remove = document.createElement('button'); remove.textContent = '×'; remove.setAttribute('aria-label',`Remove ${shortcutLabel(spec)}`); remove.disabled = busy || !!editingBinding;
+      remove.onclick = () => { const next = structuredClone(currentBindings()); next[group].splice(index,1); window.yapper.command({command:'shortcuts',bindings:next}); };
+      row.append(edit,remove); list.append(row);
+    });
+    const add = document.createElement('button'); add.textContent = '+ Add shortcut'; add.disabled = busy || !!editingBinding || bindings[group].length >= 12; add.onclick = () => beginCapture(group,-1); list.append(add);
+    section.append(intro,list); container.append(section);
+  }
+}
+function beginCapture(group,index) {
+  editingBinding = {group,index}; capturedBinding = ''; pressedCapture.clear(); chordCapture.clear();
+  capturePanel.hidden = false; captureTarget.textContent = 'Preparing shortcut recorder…'; captureSave.disabled = true;
+  document.getElementById('capture-title').textContent = `Record ${shortcutGroups[group][0]} shortcut`;
+  window.yapper.command({command:'shortcut_capture',active:true});
+  renderShortcuts(current); capturePanel.scrollIntoView({block:'nearest'}); captureTarget.focus({preventScroll:true});
+}
+function endCapture() {
+  if (!editingBinding) return;
+  editingBinding = null; pendingBindings = null; pressedCapture.clear(); chordCapture.clear(); capturePanel.hidden = true;
+  window.yapper.command({command:'shortcut_capture',active:false}); renderShortcuts(current);
+}
+const codeNames = {ControlLeft:'ctrl_l',ControlRight:'ctrl_r',AltLeft:'alt_l',AltRight:'alt_r',ShiftLeft:'shift_l',ShiftRight:'shift_r',MetaLeft:'cmd',MetaRight:'cmd_r',Space:'space',Tab:'tab',ScrollLock:'scroll_lock',Pause:'pause',PageUp:'page_up',PageDown:'page_down',ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Insert:'insert',Delete:'delete',Home:'home',End:'end'};
+function capturedKey(code) {
+  if (codeNames[code]) return codeNames[code];
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (/^F(?:[1-9]|1[0-9]|2[0-4])$/.test(code)) return code.toLowerCase();
+  return '';
+}
+function setCaptured(spec) {
+  capturedBinding = spec; captureTarget.textContent = shortcutLabel(spec); captureSave.disabled = !spec || !current.shortcutCapture || !!pendingBindings;
+}
+shortcutsDialog.addEventListener('keydown', event => {
+  if (!editingBinding || event.target !== captureTarget) return;
+  event.preventDefault(); event.stopPropagation();
+  if (event.code === 'Escape') { endCapture(); return; }
+  if (!current.shortcutCapture || event.repeat) return;
+  const key = capturedKey(event.code);
+  if (!key) { shortcutError.textContent = 'Choose a supported key or mouse button.'; return; }
+  if (!pressedCapture.size) { chordCapture.clear(); captureSave.disabled = true; }
+  pressedCapture.add(key); chordCapture.add(key);
+  captureTarget.textContent = shortcutLabel([...chordCapture].join('+'));
+});
+shortcutsDialog.addEventListener('keyup', event => {
+  if (!editingBinding || event.target !== captureTarget) return;
+  event.preventDefault(); pressedCapture.delete(capturedKey(event.code));
+  if (!pressedCapture.size && chordCapture.size) {
+    const spec = [...chordCapture].join('+');
+    setCaptured(editingBinding.group === 'toggle' && spec === 'ctrl_l' ? 'double_ctrl_l' : spec);
+  }
+});
+captureTarget.addEventListener('pointerdown', event => {
+  const mouseKey = {1:'mouse_middle',3:'mouse_x1',4:'mouse_x2'}[event.button];
+  if (editingBinding && current.shortcutCapture && mouseKey) { event.preventDefault(); setCaptured(mouseKey); }
+});
+captureTarget.addEventListener('auxclick', event => event.preventDefault());
+document.querySelectorAll('[data-mouse-binding]').forEach(button => button.onclick = () => {
+  if (editingBinding) setCaptured(button.dataset.mouseBinding);
+});
+captureSave.onclick = () => {
+  if (!editingBinding || !capturedBinding || !current.shortcutCapture || pendingBindings) return;
+  const next = structuredClone(currentBindings()), {group,index} = editingBinding;
+  const identity = spec => spec.split('+').sort().join('+');
+  if (capturedBinding.split('+').length > 4 || (group !== 'hold' && capturedBinding.split('+').every(k => /^(ctrl|alt|shift|cmd)/.test(k)))) { shortcutError.textContent = 'Use up to four keys, with a non-modifier key for Hands-free or Enter.'; return; }
+  if (index >= 0) next[group].splice(index,1);
+  if (Object.values(next).flat().some(spec => identity(spec) === identity(capturedBinding))) { shortcutError.textContent = 'This shortcut is already assigned.'; return; }
+  next[group].splice(index < 0 ? next[group].length : index,0,capturedBinding);
+  pendingBindings = next;
+  captureSave.disabled = true;
+  window.yapper.command({command:'shortcuts',bindings:next});
+};
+document.getElementById('capture-cancel').onclick = endCapture;
+document.getElementById('open-shortcuts').onclick = () => shortcutsDialog.showModal();
+document.getElementById('shortcut-close').onclick = document.getElementById('shortcut-done').onclick = () => shortcutsDialog.close();
+document.getElementById('shortcut-reset').onclick = () => window.yapper.command({command:'shortcuts',bindings:defaults()});
+shortcutsDialog.addEventListener('close', endCapture);
+window.addEventListener('blur', endCapture);
+
 postroll.addEventListener('change', () => window.yapper.command({ command: 'postroll', seconds: Number(postroll.value) }));
 cleanup.addEventListener('change', () => window.yapper.command({ command: 'cleanup', enabled: cleanup.checked }));
 tone.addEventListener('change', () => window.yapper.command({ command: 'tone', tone: tone.value }));
@@ -128,3 +259,202 @@ document.getElementById('save-corrections').addEventListener('click', () => {
 });
 window.yapper.onStatus(render);
 window.yapper.snapshot().then(render);
+
+const snippetDialog = document.getElementById('snippet-dialog');
+const wordDialog = document.getElementById('word-dialog');
+const wordInput = document.getElementById('word-input');
+const wordCorrection = document.getElementById('word-correction');
+const misspelling = document.getElementById('word-misspelling');
+let editingWord = null;
+function renderWords(words) {
+  const list = document.getElementById('word-list'); list.replaceChildren();
+  const query = document.getElementById('word-search').value.trim().toLowerCase();
+  const order = document.getElementById('word-sort').value;
+  const entries = [...words.map(word => ({word, from:null})), ...Object.entries(current.spelling || {}).map(([from,word]) => ({word,from}))].filter(item => `${item.from || ''} ${item.word}`.toLowerCase().includes(query));
+  if (order !== 'recent') entries.sort((a,b) => (order === 'asc' ? 1 : -1) * a.word.localeCompare(b.word));
+  document.getElementById('word-total').textContent = `${entries.length} entries`;
+  const empty = document.getElementById('word-empty'); empty.hidden = entries.length > 0;
+  empty.textContent = query ? 'No matching words.' : 'No words yet. Add a name or technical term.';
+  for (const {word, from} of entries) {
+    const row = document.createElement('article');
+    const label = document.createElement('span'); label.textContent = from ? `${from} → ${word}` : word;
+    const actions = document.createElement('div'); actions.className = 'actions';
+    const edit = document.createElement('button'); edit.textContent = 'Edit'; edit.onclick = () => openWord({word,from});
+    const remove = document.createElement('button'); remove.textContent = 'Delete';
+    remove.onclick = () => {
+      if (from) { const rules = {...current.spelling}; delete rules[from]; window.yapper.command({command:'spelling', rules}); }
+      else window.yapper.command({command:'vocabulary', terms:(current.vocabulary || []).filter(item => item !== word)});
+    };
+    actions.append(edit,remove); row.append(label, actions); list.append(row);
+  }
+}
+function updateWordFields() {
+  document.getElementById('word-misspelling-field').hidden = !wordCorrection.checked;
+  misspelling.required = wordCorrection.checked;
+  document.getElementById('word-label').textContent = wordCorrection.checked ? 'Correct spelling' : 'Word or phrase';
+}
+function openWord(entry = null) {
+  editingWord = entry;
+  wordInput.value = entry?.word || ''; misspelling.value = entry?.from || '';
+  wordCorrection.checked = !!entry?.from; wordCorrection.disabled = !!entry;
+  document.getElementById('word-title').textContent = entry ? 'Edit vocabulary' : 'Add to vocabulary';
+  document.getElementById('word-save').textContent = entry ? 'Save changes' : 'Add word';
+  document.getElementById('word-error').textContent = ''; updateWordFields(); wordDialog.showModal();
+}
+wordCorrection.onchange = updateWordFields;
+document.getElementById('add-word').onclick = () => openWord();
+document.getElementById('guide-add-word').onclick = () => openWord();
+document.getElementById('word-search').oninput = () => renderWords(current.vocabulary || []);
+document.getElementById('word-sort').onchange = () => renderWords(current.vocabulary || []);
+document.getElementById('refresh-words').onclick = () => window.yapper.snapshot().then(render);
+const dictionaryGuide = document.getElementById('dictionary-guide');
+dictionaryGuide.hidden = localStorage.getItem('dictionary-guide-dismissed') === 'true';
+document.getElementById('dismiss-dictionary-guide').onclick = () => { dictionaryGuide.hidden = true; localStorage.setItem('dictionary-guide-dismissed','true'); };
+document.getElementById('word-cancel').onclick = () => wordDialog.close();
+document.getElementById('word-form').onsubmit = event => {
+  event.preventDefault();
+  const word = wordInput.value.trim();
+  const words = (current.vocabulary || []).filter(item => item !== editingWord?.word);
+  if (!word) return;
+  if (wordCorrection.checked) {
+    const from = misspelling.value.trim().toLowerCase();
+    const rules = Object.assign(Object.create(null), current.spelling || {});
+    if (editingWord?.from) delete rules[editingWord.from];
+    if (!from || Object.hasOwn(rules,from) || Object.keys(rules).length >= 100) { document.getElementById('word-error').textContent = 'Use a unique misspelling. Up to 100 corrections are supported.'; return; }
+    rules[from] = word;
+    window.yapper.command({command:'spelling', rules}); wordDialog.close(); return;
+  }
+  if (words.length >= 20 || words.some(item => item.toLowerCase() === word.toLowerCase())) {
+    document.getElementById('word-error').textContent = 'Use a new word; the vocabulary can contain up to 20 terms.'; return;
+  }
+  window.yapper.command({command:'vocabulary', terms:[...words,word]}); wordDialog.close();
+};
+const wordFile = document.getElementById('word-file');
+document.getElementById('import-words').onclick = () => wordFile.click();
+wordFile.onchange = async () => {
+  const file = wordFile.files[0]; if (!file) return;
+  const status = document.getElementById('word-import-status');
+  try {
+    if (file.size > 100000) throw Error('File is too large.');
+    const text = await file.text();
+    const imported = file.name.toLowerCase().endsWith('.json') ? JSON.parse(text) : text.split(/\r?\n/).filter(line => line.trim());
+    if (!Array.isArray(imported) || imported.some(term => typeof term !== 'string' || !term.trim() || term.trim().length > 60)) throw Error('Use a JSON array of words or a text file with one word or phrase per line (up to 60 characters).');
+    const words = [...(current.vocabulary || [])];
+    for (const term of imported) if (!words.some(word => word.toLowerCase() === term.trim().toLowerCase())) words.push(term.trim());
+    if (words.length > 20) throw Error('Import exceeds the 20 recognition term limit.');
+    window.yapper.command({command:'vocabulary', terms:words}); status.textContent = 'Vocabulary import submitted.';
+  } catch (error) { status.textContent = error.message; }
+  finally { wordFile.value = ''; }
+};
+const snippetPhrase = document.getElementById('snippet-phrase');
+const snippetText = document.getElementById('snippet-text');
+let editingSnippet = null;
+function renderSnippets(rules) {
+  const list = document.getElementById('snippet-list');
+  list.replaceChildren();
+  const query = document.getElementById('snippet-search').value.trim().toLowerCase();
+  const order = document.getElementById('snippet-sort').value;
+  const entries = Object.entries(rules).filter(([phrase, text]) => `${phrase} ${text}`.toLowerCase().includes(query));
+  if (order !== 'recent') entries.sort(([a], [b]) => order === 'asc' ? a.localeCompare(b) : b.localeCompare(a));
+  const empty = document.getElementById('snippet-empty');
+  empty.hidden = entries.length > 0;
+  empty.textContent = query ? 'No snippets match your search.' : 'No snippets yet. Add a phrase and its replacement.';
+  document.getElementById('snippet-total').textContent = `${entries.length} snippets`;
+  for (const [phrase, text] of entries) {
+    const row = document.createElement('article');
+    const key = document.createElement('strong'); key.textContent = phrase;
+    const value = document.createElement('p'); value.textContent = text;
+    const actions = document.createElement('div'); actions.className = 'actions';
+    const edit = document.createElement('button'); edit.textContent = 'Edit';
+    edit.onclick = () => openSnippet(phrase, text);
+    const remove = document.createElement('button'); remove.textContent = 'Delete';
+    remove.onclick = () => {
+      if (!confirm(`Delete the snippet “${phrase}”?`)) return;
+      const next = {...current.corrections}; delete next[phrase];
+      window.yapper.command({command:'corrections', rules:next});
+    };
+    actions.append(edit, remove); row.append(key, value, actions); list.append(row);
+  }
+}
+function openSnippet(phrase = '', text = '') {
+  editingSnippet = phrase || null;
+  document.getElementById('snippet-title').textContent = phrase ? 'Edit snippet' : 'Add snippet';
+  snippetPhrase.value = phrase; snippetText.value = text;
+  document.getElementById('snippet-save').textContent = phrase ? 'Save changes' : 'Add snippet';
+  updateSnippetCount();
+  document.getElementById('snippet-error').textContent = '';
+  snippetDialog.showModal(); snippetPhrase.focus();
+}
+document.getElementById('add-snippet').onclick = () => openSnippet();
+document.getElementById('guide-add-snippet').onclick = () => openSnippet();
+document.getElementById('snippet-search').oninput = () => renderSnippets(current.corrections || {});
+document.getElementById('snippet-sort').onchange = () => renderSnippets(current.corrections || {});
+document.getElementById('refresh-snippets').onclick = async () => {
+  try { render(await window.yapper.snapshot()); }
+  catch { document.getElementById('snippet-import-status').textContent = 'Could not refresh snippets.'; }
+};
+const snippetGuide = document.getElementById('snippet-guide');
+snippetGuide.hidden = localStorage.getItem('snippet-guide-dismissed') === 'true';
+document.getElementById('dismiss-snippet-guide').onclick = () => {
+  snippetGuide.hidden = true;
+  localStorage.setItem('snippet-guide-dismissed', 'true');
+};
+function updateSnippetCount() {
+  document.getElementById('snippet-count').textContent = `${snippetText.value.length} / 4000`;
+}
+snippetText.addEventListener('input', updateSnippetCount);
+document.querySelectorAll('[data-format]').forEach(button => button.onclick = () => {
+  const start = snippetText.selectionStart, end = snippetText.selectionEnd;
+  const selected = snippetText.value.slice(start, end);
+  const format = button.dataset.format;
+  let replacement;
+  if (format === 'bold') replacement = `**${selected || 'text'}**`;
+  else if (format === 'italic') replacement = `*${selected || 'text'}*`;
+  else if (format === 'link') replacement = `[${selected || 'link'}](https://example.com)`;
+  else replacement = (selected || 'Item').split('\n').map((line, i) => `${format === 'number' ? `${i + 1}.` : '-'} ${line}`).join('\n');
+  if (snippetText.value.length - (end - start) + replacement.length > 4000) return;
+  snippetText.setRangeText(replacement, start, end, 'select');
+  snippetText.focus(); updateSnippetCount();
+});
+const snippetFile = document.getElementById('snippet-file');
+document.getElementById('import-snippets').onclick = () => {
+  document.getElementById('snippet-import-status').textContent = 'Import a JSON object mapping spoken phrases to replacement text.';
+  snippetFile.click();
+};
+snippetFile.onchange = async () => {
+  const file = snippetFile.files[0];
+  if (!file) return;
+  const status = document.getElementById('snippet-import-status');
+  try {
+    if (file.size > 3000000) throw Error('The import file is too large.');
+    const imported = JSON.parse(await file.text());
+    if (!imported || typeof imported !== 'object' || Array.isArray(imported)) throw Error('Use a JSON object of phrase and text pairs.');
+    const rules = Object.assign(Object.create(null), current.corrections || {});
+    let added = 0;
+    for (const [rawPhrase, rawText] of Object.entries(imported)) {
+      const phrase = rawPhrase.trim().toLowerCase();
+      if (!phrase || phrase.length > 80 || typeof rawText !== 'string' || !rawText.trim() || rawText.trim().length > 4000) throw Error('Every phrase must have 1–80 characters and replacement text of 1–4000 characters.');
+      if (!Object.hasOwn(rules, phrase)) { rules[phrase] = rawText.trim(); added++; }
+    }
+    if (Object.keys(rules).length > 100) throw Error('Import would exceed the 100 snippet limit.');
+    if (added) window.yapper.command({command:'corrections', rules});
+    status.textContent = added ? `Import submitted for ${added} new snippets. Existing phrases were kept.` : 'No new phrases to import.';
+  } catch (error) { status.textContent = error.message; }
+  finally { snippetFile.value = ''; }
+};
+document.getElementById('snippet-cancel').onclick = () => snippetDialog.close();
+document.getElementById('snippet-form').onsubmit = event => {
+  event.preventDefault();
+  const phrase = snippetPhrase.value.trim().toLowerCase(), text = snippetText.value.trim();
+  const rules = {...current.corrections};
+  if (!phrase || !text) return;
+  if (phrase.length > 80 || text.length > 4000 || (phrase !== editingSnippet && Object.hasOwn(rules, phrase))) {
+    document.getElementById('snippet-error').textContent = 'Use a unique phrase of up to 80 characters and text of up to 4,000 characters.';
+    return;
+  }
+  if (editingSnippet) delete rules[editingSnippet];
+  if (Object.keys(rules).length >= 100) { document.getElementById('snippet-error').textContent = 'You can save up to 100 snippets.'; return; }
+  rules[phrase] = text;
+  window.yapper.command({command:'corrections', rules});
+  snippetDialog.close();
+};

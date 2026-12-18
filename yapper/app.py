@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QS
 from yapper import asr
 from yapper.config import Config
 from yapper.controller import Controller
-from yapper.hotkey import HotkeyListener
+from yapper.hotkey import HotkeyListener, shortcuts_from_config
 from yapper.mascot import mascot_icon
 
 _SEEN = Path.home() / ".yapper" / ".seen"
@@ -44,7 +44,7 @@ def main() -> None:
 
     controller = Controller(cfg, asr.build(cfg))
     hotkey = HotkeyListener(cfg.hotkey, controller.on_hotkey_start, controller.on_hotkey_stop,
-                            controller.cancel_recording)
+                            controller.cancel_recording, bindings=shortcuts_from_config(cfg))
 
     tray = QSystemTrayIcon(mascot_icon(64))
     tray.setToolTip("Yapper — loading…")

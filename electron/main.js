@@ -12,6 +12,7 @@ let overlayDrag;
 let settings;
 let setup;
 let firstRun = false;
+let tutorialPending = false;
 let pendingMicLabel = '';
 let history;
 let keepHistory = true;
@@ -37,7 +38,7 @@ let barDock = 'bottom';
 let barDisplayId = null;
 let placingOverlay = false;
 let savePositionTimer;
-let status = { state: 'loading', ready: false, model: 'moonshine', language: 'english', modelPath: null, device: '', deviceSetting: 'auto', hotkey: 'ctrl_l', postroll: 0.4, cleanup: false, cleanupStatus: null, cleanupError: '', tone: 'auto', vocabulary: [], corrections: {}, devices: [], selected: null, preview: '', previewState: 'idle', previewError: '', timing: null, error: '' };
+let status = { state: 'loading', ready: false, model: 'moonshine', language: 'english', modelPath: null, device: '', deviceSetting: 'auto', hotkey: 'ctrl_l', handsfreeHotkey: 'double_ctrl_l', shortcuts: {hold:['ctrl_l'],toggle:['double_ctrl_l'],enter:['mouse_middle']}, shortcutCapture:false, postroll: 0.4, cleanup: false, cleanupStatus: null, cleanupError: '', tone: 'auto', vocabulary: [], corrections: {}, spelling: {}, devices: [], selected: null, preview: '', previewState: 'idle', previewError: '', timing: null, error: '' };
 
 function send(command) {
   if (bridge && !bridge.killed && bridge.stdin.writable) {
@@ -70,7 +71,7 @@ function handleEvent(event) {
   }
   switch (event.type) {
     case 'ready':
-      status = { ...status, ready: event.ok, model: event.model, language: ['tiny', 'base'].includes(event.model) ? 'hinglish' : 'english', modelPath: event.model_path || null, device: event.device || '', deviceSetting: event.device_setting || 'auto', hotkey: event.hotkey, postroll: event.postroll, cleanup: event.cleanup, tone: event.tone, vocabulary: event.vocabulary, corrections: event.corrections, state: event.ok ? 'idle' : 'error', error: event.error || '' };
+      status = { ...status, ready: event.ok, model: event.model, language: ['tiny', 'base'].includes(event.model) ? 'hinglish' : 'english', modelPath: event.model_path || null, device: event.device || '', deviceSetting: event.device_setting || 'auto', hotkey: event.hotkey, handsfreeHotkey: event.handsfree_hotkey || 'none', shortcuts: event.shortcuts, shortcutCapture:false, postroll: event.postroll, cleanup: event.cleanup, tone: event.tone, vocabulary: event.vocabulary, corrections: event.corrections, spelling: event.spelling || {}, state: event.ok ? 'idle' : 'error', error: event.error || '' };
       if (event.ok) send({ command: 'microphones' });
       break;
     case 'state': status.state = event.state; if (event.state === 'error') status.error = event.error || 'Speech engine error'; break;
@@ -123,7 +124,11 @@ function handleEvent(event) {
       }
       break;
     case 'vocabulary': status.vocabulary = event.terms; status.error = ''; break;
+    case 'spelling': status.spelling = event.rules; status.error = ''; break;
     case 'corrections': status.corrections = event.rules; status.error = ''; break;
+    case 'shortcuts': status.shortcuts = event.bindings; status.hotkey = event.key; status.error = ''; break;
+    case 'shortcut_capture': status.shortcutCapture = event.active; status.error = ''; break;
+    case 'handsfree_hotkey': status.handsfreeHotkey = event.key; status.error = ''; break;
     case 'hotkey': status.hotkey = event.key; status.error = ''; break;
     case 'command_error':
       status.error = event.message;
@@ -137,7 +142,8 @@ function startBridge() {
   const venvPython = process.platform === 'win32'
     ? path.join(root, '.venv', 'Scripts', 'python.exe')
     : path.join(root, '.venv', 'bin', 'python');
-  const python = process.env.YAPPER_PYTHON || (fs.existsSync(venvPython) ? venvPython : 'python');
+  const bundledPython = path.join(root, 'python', process.platform === 'win32' ? 'python.exe' : 'bin/python3');
+  const python = process.env.YAPPER_PYTHON || (fs.existsSync(venvPython) ? venvPython : (fs.existsSync(bundledPython) ? bundledPython : 'python'));
   const env = { ...process.env, PYTHONIOENCODING: 'utf-8' };
   delete env.YAPPER_DEVICE;
   delete env.YAPPER_CLEANUP;
@@ -375,15 +381,17 @@ function updateDockPreview(display, dock) {
   }
 }
 function uiPath() { return path.join(app.getPath('userData'), 'ui.json'); }
+let profileName = null;
 
 function saveUi() {
-  try { fs.writeFileSync(uiPath(), JSON.stringify({ showBar, barDock, barDisplayId, keepHistory, sounds, hideUntil })); }
+  try { fs.writeFileSync(uiPath(), JSON.stringify({ showBar, barDock, barDisplayId, keepHistory, sounds, hideUntil, profileName })); }
   catch (error) { console.error('Could not save bar position:', error); }
 }
 
 function loadUi() {
   try {
     const saved = JSON.parse(fs.readFileSync(uiPath(), 'utf8'));
+    if (typeof saved.profileName === 'string') profileName = saved.profileName;
     showBar = saved.showBar !== false;
     keepHistory = saved.keepHistory !== false;
     sounds = !!saved.sounds;
@@ -480,6 +488,7 @@ function openSettings(page = 'general') {
   if (firstRun) { openSetup(); return; }
   if (typeof page !== 'string') page = 'general';
   if (settings && !settings.isDestroyed()) {
+    if (settings.isMinimized()) settings.restore();
     settings.webContents.send('navigate', page);
     settings.show(); settings.focus(); return;
   }
@@ -490,14 +499,14 @@ function openSettings(page = 'general') {
   });
   settings.loadFile(path.join(__dirname, 'settings.html'), {hash: page});
   settings.webContents.on('did-finish-load', () => { broadcast(); send({ command: 'microphones' }); });
-  settings.on('closed', () => { settings = null; });
+  settings.on('closed', () => { if (status.shortcutCapture) send({command:'shortcut_capture',active:false}); settings = null; });
 }
 
 function openSetup() {
   if (setup && !setup.isDestroyed()) { setup.show(); setup.focus(); return; }
   setup = new BrowserWindow({
     width: 860, height: 590, minWidth: 760, minHeight: 510,
-    title: 'Set up Yapper', icon: appIcon, backgroundColor: '#f9f8e9', autoHideMenuBar: true,
+    title: 'Set up Yapper', icon: appIcon, backgroundColor: '#0b0b0b', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   setup.loadFile(path.join(__dirname, 'setup.html'));
@@ -568,17 +577,44 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => {});
 
 ipcMain.handle('yapper:snapshot', () => status);
+ipcMain.handle('tutorial:pending', (event) => {
+  if (event.sender !== settings?.webContents) return false;
+  const pending = tutorialPending;
+  tutorialPending = false;
+  return pending;
+});
+ipcMain.handle('yapper:profile-name', (event, value) => {
+  if (event.sender !== settings?.webContents) throw Error('Invalid window');
+  if (typeof value === 'string') {
+    profileName = value.trim().slice(0, 40);
+    saveUi();
+  }
+  return profileName;
+});
 ipcMain.handle('setup:complete', (event, choice) => {
   if (!firstRun || event.sender !== setup?.webContents) throw Error('Setup is not active');
   if (!['english', 'hinglish'].includes(choice?.language)) throw Error('Choose English or Hinglish');
+  if (typeof choice.displayName !== 'string' || !choice.displayName.trim() || choice.displayName.trim().length > 40) throw Error('Enter your name');
   if (!['ctrl_l', 'ctrl_r', 'alt_l', 'alt_r', 'f8', 'f9', 'pause', 'scroll_lock'].includes(choice?.hotkey)) throw Error('Choose a supported shortcut');
+  const shortcuts = choice.shortcuts;
+  const allowed = ['none','mouse_middle','mouse_x1','mouse_x2','f8','f9','f10'];
+  if (!shortcuts || !Array.isArray(shortcuts.hold) || shortcuts.hold.length !== 1 || shortcuts.hold[0] !== choice.hotkey ||
+      !['toggle','enter'].every(group => Array.isArray(shortcuts[group]) && shortcuts[group].length <= 1 && shortcuts[group].every(key => (allowed.includes(key) && key !== 'none') || (group === 'toggle' && key === 'double_ctrl_l'))) ||
+      new Set([...shortcuts.hold,...shortcuts.toggle,...shortcuts.enter]).size !== shortcuts.hold.length + shortcuts.toggle.length + shortcuts.enter.length)
+    throw Error('Choose different supported shortcuts for each action');
   const configFile = path.join(app.getPath('home'), '.yapper', 'config.json');
   fs.mkdirSync(path.dirname(configFile), { recursive: true });
-  fs.writeFileSync(configFile, JSON.stringify({version: 2, model: choice.language === 'hinglish' ? 'tiny' : 'moonshine', precision: 'int8', hotkey: choice.hotkey}, null, 2));
+  let existing = {};
+  try { existing = JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch { /* First installation */ }
+  fs.writeFileSync(configFile, JSON.stringify({...existing, version: 2, model: choice.language === 'hinglish' ? 'tiny' : 'moonshine', precision: 'int8', hotkey: choice.hotkey, shortcuts}, null, 2));
   pendingMicLabel = typeof choice.microphoneLabel === 'string' ? choice.microphoneLabel : '';
+  profileName = choice.displayName.trim();
+  saveUi();
   firstRun = false;
+  tutorialPending = true;
   setup.close();
   createOverlay();
+  openSettings('home');
   startBridge();
 });
 ipcMain.handle('yapper:choose-model', async (event, model) => {
@@ -627,7 +663,7 @@ ipcMain.on('yapper:dismiss-transcript', () => {
   if (transcriptCard && !transcriptCard.isDestroyed()) transcriptCard.hide();
 });
 ipcMain.on('yapper:command', (_event, command) => {
-  if (!command || !['microphones', 'microphone', 'cleanup', 'tone', 'device', 'model', 'language', 'postroll', 'cleanup_preview', 'vocabulary', 'corrections', 'hotkey'].includes(command.command)) return;
+  if (!command || !['microphones', 'microphone', 'cleanup', 'tone', 'device', 'model', 'language', 'postroll', 'cleanup_preview', 'vocabulary', 'corrections', 'spelling', 'hotkey', 'handsfree_hotkey', 'shortcuts', 'shortcut_capture'].includes(command.command)) return;
   if (command.command === 'cleanup_preview') {
     status.previewState = 'running';
     status.preview = '';

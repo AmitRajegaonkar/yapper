@@ -1,0 +1,67 @@
+param([string]$Output = "build\Yapper-Preview-Setup.exe", [switch]$IncludePersonalFonts)
+
+$ErrorActionPreference = 'Stop'
+$project = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+Set-Location $project
+$stage = Join-Path $project ("build\preview-" + [guid]::NewGuid().ToString('N'))
+$payload = Join-Path $stage 'payload'
+$app = Join-Path $payload 'resources\app'
+$archive = Join-Path $stage 'python.tar.gz'
+$zip = Join-Path $stage 'payload.zip'
+$stub = Join-Path $stage 'installer-stub.exe'
+$release = 'https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-pc-windows-msvc-install_only.tar.gz'
+$expectedSha256 = 'B5BD28026FACBCA690B9BD546D98E638A1FA9351298DE0896F0D31073C4E7A81'
+
+New-Item -ItemType Directory -Path $app -Force | Out-Null
+Copy-Item 'electron\node_modules\electron\dist\*' $payload -Recurse -Force
+Move-Item (Join-Path $payload 'electron.exe') (Join-Path $payload 'Yapper.exe')
+New-Item -ItemType Directory -Path (Join-Path $app 'electron'), (Join-Path $app 'yapper'), (Join-Path $app 'assets') -Force | Out-Null
+Copy-Item 'electron\*.js', 'electron\*.html', 'electron\*.css' (Join-Path $app 'electron')
+Copy-Item 'electron\icons' (Join-Path $app 'electron') -Recurse
+Copy-Item 'yapper\*.py' (Join-Path $app 'yapper')
+Copy-Item 'run.py', 'requirements.txt', 'requirements-gpu.txt' $app
+Copy-Item 'assets\yapper-custom-icon.ico' (Join-Path $app 'assets')
+if ($IncludePersonalFonts) {
+    Copy-Item 'assets\main_font.otf', 'assets\Bethany_Elingston.otf' (Join-Path $app 'assets')
+}
+[IO.File]::WriteAllText((Join-Path $app 'package.json'), '{"name":"yapper-preview-design","version":"0.2.0","main":"electron/main.js"}')
+
+$mainPath = Join-Path $app 'electron\main.js'
+$main = [IO.File]::ReadAllText($mainPath)
+$main = "process.env.YAPPER_DATA_DIR = require('node:path').resolve(__dirname, '..', '..', '..', 'data');`r`nprocess.env.YAPPER_ELECTRON_USER_DATA = require('node:path').join(process.env.YAPPER_DATA_DIR, 'electron');`r`n" + $main
+$main = $main.Replace("path.join(app.getPath('home'), '.yapper', 'config.json')", "path.join(process.env.YAPPER_DATA_DIR, 'config.json')")
+[IO.File]::WriteAllText($mainPath, $main)
+
+$configPath = Join-Path $app 'yapper\config.py'
+$config = [IO.File]::ReadAllText($configPath)
+$config = $config.Replace('CONFIG_PATH = Path.home() / ".yapper" / "config.json"', 'CONFIG_PATH = Path(os.environ.get("YAPPER_DATA_DIR", str(Path.home() / ".yapper"))) / "config.json"')
+[IO.File]::WriteAllText($configPath, $config)
+
+Write-Host 'Downloading official Python 3.12 runtime...'
+Invoke-WebRequest -Uri $release -OutFile $archive
+if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expectedSha256) { throw 'Python archive SHA-256 mismatch.' }
+tar -xzf $archive -C $app
+if ($LASTEXITCODE -ne 0) { throw 'Failed to extract Python runtime.' }
+
+Write-Host 'Compressing installer payload...'
+Compress-Archive -Path (Join-Path $payload '*') -DestinationPath $zip -CompressionLevel Fastest
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+& $csc /nologo /target:winexe "/out:$stub" '/win32icon:assets\yapper-custom-icon.ico' /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:Microsoft.CSharp.dll 'packaging\PreviewInstaller.cs'
+if ($LASTEXITCODE -ne 0) { throw 'Failed to compile installer stub.' }
+
+$destination = [IO.Path]::GetFullPath((Join-Path $project $Output))
+New-Item -ItemType Directory -Path (Split-Path $destination) -Force | Out-Null
+$result = [IO.File]::Open($destination, [IO.FileMode]::Create, [IO.FileAccess]::Write)
+try {
+    $source = [IO.File]::OpenRead($stub)
+    try { $source.CopyTo($result) } finally { $source.Dispose() }
+    $source = [IO.File]::OpenRead($zip)
+    try {
+        $size = [long]$source.Length
+        $source.CopyTo($result)
+        $footer = [BitConverter]::GetBytes($size)
+        $result.Write($footer, 0, $footer.Length)
+    } finally { $source.Dispose() }
+} finally { $result.Dispose() }
+
+Write-Host "Built $destination"
