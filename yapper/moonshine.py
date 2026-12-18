@@ -9,7 +9,7 @@ from queue import SimpleQueue
 from pathlib import Path
 from urllib.request import urlopen
 
-from .asr import correct_words
+from .asr import correct_words, _normalize
 from .models import CACHE
 
 WHISPER_GGUF = Path(__file__).resolve().parent.parent / "models" / "whisper-tiny.en-Q8_0.gguf"
@@ -78,7 +78,7 @@ class MoonshineASR:
         with self._inference_lock:
             with self._model.session() as session:
                 for start in range(0, audio.size, chunk_size):
-                    chunk = np.ascontiguousarray(audio[start:start + chunk_size], dtype=np.float32)
+                    chunk = np.ascontiguousarray(_normalize(audio[start:start + chunk_size]), dtype=np.float32)
                     part = session.run(chunk).text.strip()
                     if part:
                         parts.append(part)
@@ -146,7 +146,7 @@ class MoonshineStream:
             started = time.perf_counter()
             with self.asr._inference_lock:
                 with self.asr._model.session() as session:
-                    raw = session.run(np.ascontiguousarray(audio, dtype=np.float32)).text.strip()
+                    raw = session.run(np.ascontiguousarray(_normalize(audio), dtype=np.float32)).text.strip()
             self.asr_seconds += time.perf_counter() - started
             result = correct_words(raw, self.asr.cfg.corrections)
             if result and self.cleanup is not None:
@@ -173,7 +173,7 @@ class MoonshineStream:
                 tail = pending[-round(0.35 * rate_out):]
                 whole_rms = float(np.sqrt(np.mean(pending ** 2)))
                 tail_rms = float(np.sqrt(np.mean(tail ** 2)))
-                if whole_rms > 0.006 and tail_rms < max(0.003, whole_rms * 0.18):
+                if whole_rms > 0.002 and tail_rms < max(0.0015, whole_rms * 0.18):
                     process(pending)
                     pending = np.zeros(0, np.float32)
                     return
@@ -251,7 +251,7 @@ class WhisperGGUFASR(MoonshineASR):
         parts = []
         with self._model.session() as session:
             for start in range(0, audio.size, chunk_size):
-                chunk = np.ascontiguousarray(audio[start:start + chunk_size], dtype=np.float32)
+                chunk = np.ascontiguousarray(_normalize(audio[start:start + chunk_size]), dtype=np.float32)
                 part = session.run(chunk, **options).text.strip()
                 if part:
                     parts.append(part)

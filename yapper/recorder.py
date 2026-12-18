@@ -138,8 +138,8 @@ class Recorder:
             return None
         samples = block[:block.size // 7 * 7].reshape(7, -1)
         rms = np.sqrt(np.mean(samples * samples, axis=1))
-        # Gate quiet room noise and compress loud peaks for the tiny display.
-        return np.sqrt(np.clip((rms - 0.005) / 0.1, 0, 1)).round(2).tolist()
+        # Keep soft speech visible while still settling to zero in a quiet room.
+        return np.sqrt(np.clip((rms - 0.0008) / 0.05, 0, 1)).round(2).tolist()
 
     def start(self) -> None:
         self.ensure_open()

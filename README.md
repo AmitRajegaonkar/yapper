@@ -39,7 +39,8 @@ running.
 ## What the desktop app does
 
 - **Dictation:** The pill shows a live microphone waveform while recording. Drag it to the
-  bottom, left, or right dock. It remembers its position.
+  bottom, left, or right dock. It remembers its position and previews the target as you drag.
+  Right-click the pill for quick access to Settings, microphones, history, and the last transcript.
 - **History and insights:** Search, copy, or delete previous dictations. Insights show
   activity, streaks, word counts, and dictation speed.
 - **Settings:** Change language, microphone, shortcut, compute device, cleanup, writing

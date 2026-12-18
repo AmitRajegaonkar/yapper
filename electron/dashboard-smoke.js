@@ -14,6 +14,17 @@ app.whenReady().then(async()=>{
   const win=new BrowserWindow({show:false,width:1180,height:810,webPreferences:{preload:path.join(__dirname,'preload.js')}});
   win.webContents.on('console-message',(_,details)=>console.log(details.message));
   await win.loadFile(path.join(__dirname,'settings.html'),{hash:'home'});
+  win.setSize(820,590);
+  await new Promise(resolve=>setTimeout(resolve,100));
+  await win.webContents.executeJavaScript('refresh()');
+  const compact=await win.webContents.executeJavaScript(`(()=>({
+    overflow:document.documentElement.scrollWidth>innerWidth,
+    historyVisible:document.querySelector('article')?.getBoundingClientRect().bottom<=innerHeight,
+    dateLabel:document.getElementById('dateButton').getAttribute('aria-label')
+  }))()`);
+  if(compact.overflow||!compact.historyVisible||compact.dateLabel!=='Filter dictations by date')
+    throw Error('Compact dashboard layout failed: '+JSON.stringify(compact));
+  win.setSize(1180,810);
   const result=await win.webContents.executeJavaScript(`(async()=>{
     await refresh();
     const text=document.querySelector('article p').textContent;
@@ -25,6 +36,13 @@ app.whenReady().then(async()=>{
     return {text,speed,cells,system:!!document.querySelector('#system').offsetWidth,language:!!document.querySelector('#language')};
   })()`);
   console.log(result);
+  if (process.env.YAPPER_PAGE_REVIEW) {
+    for (const page of ['general','system','privacy','dictionary','writing']) {
+      await win.webContents.executeJavaScript(`navigate('${page}')`);
+      await new Promise(resolve=>setTimeout(resolve,70));
+      fs.writeFileSync(path.join(__dirname,`.page-${page}.png`),(await win.webContents.capturePage()).toPNG());
+    }
+  }
   db.remove('all');
   if(result.text!=='Hello <b>world</b>'||result.speed!=='60'||result.cells!==112||!result.system||!result.language||db.read().rows.length)throw Error('Dashboard test failed');
   const setup=new BrowserWindow({show:false,width:860,height:590,webPreferences:{preload:path.join(__dirname,'preload.js')}});

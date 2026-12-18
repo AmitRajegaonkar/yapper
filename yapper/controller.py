@@ -14,7 +14,7 @@ from PySide6.QtCore import QObject, QMimeData, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 
 from .paste import foreground_window, send_ctrl_v
-from .cleanup import Cleanup
+from .cleanup import Cleanup, format_spoken_list
 from .recorder import Recorder
 
 
@@ -189,6 +189,7 @@ class Controller(QObject):
                     except Exception as e:
                         print(f"[yapper] cleanup failed; using raw transcript: {e}", flush=True)
                 if text:
+                    text = format_spoken_list(text)
                     self.sig_paste.emit(text.rstrip() + " " if self.cfg.trailing_space else text,
                                         target_window, session, audio.size / self.cfg.sample_rate)
                 if released_at is not None:

@@ -53,7 +53,7 @@ class Config:
     hotkey: str = "ctrl_l"     # push-to-talk key (pynput name)
     min_seconds: float = 0.35  # ignore taps shorter than this
     postroll_s: float = 0.4    # keep capturing this long after key release (early-release tail)
-    silence_peak: float = 0.02 # ignore captures quieter than this (no speech)
+    silence_peak: float = 0.004 # reject near-silence while allowing soft speech
 
     auto_paste: bool = True
     trailing_space: bool = True

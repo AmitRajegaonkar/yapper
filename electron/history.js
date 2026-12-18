@@ -12,6 +12,9 @@ module.exports = function history(file) {
     add(text, seconds) {
       if (text.trim()) insert.run(Date.now(), text.trim(), text.trim().split(/\s+/u).length, seconds || 0);
     },
+    latest() {
+      return db.prepare('SELECT body FROM clips ORDER BY id DESC LIMIT 1').get()?.body || null;
+    },
     read({query = '', day = '', before = null} = {}) {
       const rows = db.prepare(`SELECT * FROM clips WHERE (? IS NULL OR id < ?)
         AND instr(lower(body), lower(?)) > 0

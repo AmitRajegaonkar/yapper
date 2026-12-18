@@ -2,6 +2,13 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('yapper', {
   onMeter: callback => ipcRenderer.on('yapper:meter', (_, levels) => callback(levels)),
+  onDockPreview: callback => ipcRenderer.on('dock-preview', (_, dock) => callback(dock)),
+  onOsdMenuData: callback => ipcRenderer.on('yapper:osd-menu-data', (_, data) => callback(data)),
+  osdMenuAction: (action, value) => ipcRenderer.send('yapper:osd-menu-action', action, value),
+  onOsdMicState: callback => ipcRenderer.on('yapper:osd-mic-state', (_, open) => callback(open)),
+  onOsdLanguageState: callback => ipcRenderer.on('yapper:osd-language-state', (_, open) => callback(open)),
+  osdMenuPointer: state => ipcRenderer.send('yapper:osd-menu-pointer', state),
+  osdDrag: phase => ipcRenderer.send('yapper:osd-drag', phase),
   library: (action, value) => ipcRenderer.invoke('library', action, value),
   onLibrary: callback => ipcRenderer.on('library-changed', () => callback()),
   onNavigate: callback => ipcRenderer.on('navigate', (_, page) => callback(page)),

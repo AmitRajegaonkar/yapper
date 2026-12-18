@@ -12,7 +12,9 @@ b svg{width:23px;height:23px}
 button,input,select,textarea{font:inherit;color:inherit;border:0;border-radius:9px;background:var(--raised);padding:10px 14px;min-width:0}
 button,select,input[type=checkbox]{cursor:pointer}
 button{font-weight:500;justify-content:center}
+button{transition:background-color 120ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1)}
 button:hover{background:#383838}
+@media (hover:hover) and (pointer:fine){.actions button:active:not(:disabled),.card button:active:not(:disabled),dialog button:active:not(:disabled){transform:scale(.98)}}
 button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:2px solid var(--violet);outline-offset:2px}
 aside button,nav button,.actions button{background:none;justify-content:flex-start;padding:11px}
@@ -42,7 +44,7 @@ p,small,time,.legend{color:var(--muted);font-size:13px;margin:6px 0}
 h3{font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#aaa;margin:24px 0 8px}
 article{display:grid;align-items:start;grid-template-columns:78px 1fr auto;gap:12px;border-top:1px solid var(--line);padding:15px 0}
 article p{white-space:pre-wrap;overflow-wrap:anywhere;color:#eee;font-size:14px;margin:4px 0;line-height:1.65}
-.actions{gap:3px;opacity:.55}
+.actions{gap:3px;opacity:.78}
 article:hover .actions,.actions:focus-within{opacity:1}
 .actions button{padding:7px}
 .actions svg{width:16px}
@@ -55,10 +57,10 @@ article:hover .actions,.actions:focus-within{opacity:1}
 i{display:block;background:#303030;border-radius:3px;aspect-ratio:1}
 .legend{justify-content:end;gap:5px;font-size:11px}
 .legend i{width:12px}
-.legend i:nth-child(2),i[data-level="1"]{background:#633329}
-.legend i:nth-child(3),i[data-level="2"]{background:#a04231}
-.legend i:nth-child(4),i[data-level="3"]{background:#d95139}
-.legend i:nth-child(5),i[data-level="4"]{background:var(--accent)}
+.legend i:nth-child(2),i[data-level="1"]{background:#f9b9a9}
+.legend i:nth-child(3),i[data-level="2"]{background:#ea8e77}
+.legend i:nth-child(4),i[data-level="3"]{background:#cc5842}
+.legend i:nth-child(5),i[data-level="4"]{background:#79281e}
 #plot svg{width:100%;height:170px;margin-top:14px;overflow:visible}
 #plot .row{font-size:12px;color:#aaa}
 nav{margin-bottom:20px}
@@ -69,6 +71,7 @@ nav{margin-bottom:20px}
 .card label:last-child{border:0;padding-bottom:0}
 .card select,textarea,.preview{margin-top:12px;width:100%;background:#121212;border:1px solid #383838}
 textarea,.preview{padding:12px;border-radius:10px;min-height:90px;resize:vertical}
+.preview{white-space:pre-wrap}
 .card button{margin-top:12px}
 input[type=checkbox]{appearance:none;flex:none;width:42px;height:24px;border-radius:20px;background:#474747;padding:3px}
 input[type=checkbox]:before{content:'';display:block;border-radius:50%;background:white;width:18px;height:18px}
@@ -79,7 +82,17 @@ dialog::backdrop{background:#000a}
 form{justify-content:end;margin-top:20px}
 #notice:not(:empty){position:fixed;bottom:25px;left:50%;background:#383838;padding:12px 22px;border-radius:12px;z-index:2}
 [hidden]{display:none!important}
-@media(max-width:1000px){.metrics{grid-template-columns:1fr 1fr}.charts{grid-template-columns:1fr}#heat{max-width:380px}body{gap:14px;padding:14px}}
+@media (prefers-reduced-motion:reduce){button{transition:none}}
+@media(max-width:1000px){
+  body{gap:14px;padding:14px}
+  h1{margin:18px 0 12px}
+  .metrics{grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+  .metric{padding:12px 14px}
+  .metric div{margin:4px 0 1px}
+  .metric small{font-size:11px}
+  .charts{grid-template-columns:1fr}
+  #heat{max-width:380px}
+}
 
 /* Display typography */
 @font-face{font-family:'Yapper Main';src:url('../assets/main_font.otf') format('opentype');font-display:swap}

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication
 
 from . import asr
 from .config import Config, validate_local_model
+from .cleanup import format_spoken_list
 from .controller import Controller
 from .hotkey import HotkeyListener, resolve_key
 
@@ -85,6 +86,9 @@ def main() -> None:
         try:
             if name == "microphones":
                 emit("microphones", devices=controller.recorder.input_devices(), selected=cfg.input_device)
+            elif name == "paste_last":
+                from .paste import send_ctrl_v
+                QTimer.singleShot(80, lambda: send_ctrl_v(hotkey=cfg.hotkey))
             elif name == "microphone":
                 selection = command.get("device")
                 if selection is not None and not isinstance(selection, dict):
@@ -175,7 +179,7 @@ def main() -> None:
                 def preview():
                     try:
                         result = controller.cleanup.apply(sample, chosen_tone)
-                        emit("cleanup_preview", text=result, tone=chosen_tone)
+                        emit("cleanup_preview", text=format_spoken_list(result), tone=chosen_tone)
                     except Exception as exc:
                         emit("command_error", command="cleanup_preview", message=str(exc))
                     finally:

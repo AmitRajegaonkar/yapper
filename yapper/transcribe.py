@@ -7,6 +7,7 @@ import time
 from faster_whisper import decode_audio
 
 from yapper import asr
+from yapper.cleanup import Cleanup, format_spoken_list
 from yapper.config import Config
 
 
@@ -16,7 +17,6 @@ def main(paths: list[str]) -> None:
     m = asr.build(cfg).load()
     cleaner = None
     if cfg.cleanup_enabled:
-        from yapper.cleanup import Cleanup
         cleaner = Cleanup()
     print(f"[yapper] {m.source} on {m.device} | loaded in {time.time() - t:.1f}s", file=sys.stderr, flush=True)
     for p in paths:
@@ -30,6 +30,6 @@ def main(paths: list[str]) -> None:
             except Exception as e:
                 print(f"[yapper] cleanup failed; using raw transcript: {e}", file=sys.stderr)
         print(f"[yapper] {p}  ({len(audio) / cfg.sample_rate:.1f}s audio, {time.time() - t:.2f}s)", file=sys.stderr, flush=True)
-        print(text, flush=True)
+        print(format_spoken_list(text), flush=True)
     if cleaner:
         cleaner.close()

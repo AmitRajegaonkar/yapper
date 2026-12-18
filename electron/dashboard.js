@@ -69,8 +69,8 @@ function insights() {
   metrics('stats',[cards[2],['Longest streak',best+(best===1?' day':' days'),'Personal best','calendar'],cards[0],cards[3]]);
   metrics('extra',[cards[1],['Recording time',time,'All saved clips','clock'],['Active days',num(days.length),'All time','calendar'],['Average length',clips?num(Math.round(words/clips)):'—','Words per dictation','pen']]);
   const series=Array.from({length:112},(_,i)=>{const day=ago(111-i);return {day,n:counts.get(day)||0}});
-  const max=Math.max(1,...series.map(d=>d.n));
-  $('heat').innerHTML=series.map(({day,n})=>'<i title="'+pretty(day)+' · '+num(n)+' words" data-level="'+Math.ceil(n*4/max)+'"></i>').join('');
+  const heatLevel=n=>n===0 ? 0 : n<=200 ? 1 : n<=450 ? 2 : n<900 ? 3 : 4;
+  $('heat').innerHTML=series.map(({day,n})=>'<i title="'+pretty(day)+' · '+num(n)+' words" data-level="'+heatLevel(n)+'"></i>').join('');
   const period=series.slice(-Number($('range').value));
   const peak=Math.max(1,...period.map(d=>d.n));
   const points=period.map(({n},i)=>[i*400/(period.length-1),145-136*n/peak]);

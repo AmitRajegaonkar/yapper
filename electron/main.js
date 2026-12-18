@@ -8,6 +8,7 @@ const root = path.resolve(__dirname, '..');
 const appIcon = path.join(root, 'assets', 'yapper-custom-icon.ico');
 let bridge;
 let overlay;
+let overlayDrag;
 let settings;
 let setup;
 let firstRun = false;
@@ -23,6 +24,15 @@ let quitting = false;
 let restartPending = false;
 let showBar = true;
 let dockGuides = [];
+let osdMenu;
+let osdMicMenu;
+let osdLanguageMenu;
+let menuLeaveTimer;
+let menuTimer;
+let lastMenuRequest = 0;
+let hideUntil = 0;
+let hideTimer;
+let dockPreview = null;
 let barDock = 'bottom';
 let barDisplayId = null;
 let placingOverlay = false;
@@ -47,6 +57,7 @@ function broadcast() {
   for (const win of [overlay, settings]) {
     if (win && !win.isDestroyed()) win.webContents.send('yapper:status', status);
   }
+  sendOsdMenuData();
   updateTray();
 }
 
@@ -169,9 +180,9 @@ function startBridge() {
 }
 
 function dockPosition(area, dock, width, height) {
-  if (dock === 'left') return [area.x + 16, Math.round(area.y + (area.height - height) / 2)];
-  if (dock === 'right') return [area.x + area.width - width - 16, Math.round(area.y + (area.height - height) / 2)];
-  return [Math.round(area.x + (area.width - width) / 2), area.y + area.height - height - 18];
+  if (dock === 'left') return [area.x + 2, Math.round(area.y + (area.height - height) / 2)];
+  if (dock === 'right') return [area.x + area.width - width - 2, Math.round(area.y + (area.height - height) / 2)];
+  return [Math.round(area.x + (area.width - width) / 2), area.y + area.height - height - 2];
 }
 
 function positionOverlay() {
@@ -187,9 +198,8 @@ function positionOverlay() {
 
 function resizeOverlay() {
   if (!overlay || overlay.isDestroyed()) return;
-  const active = status.ready && ['listening', 'processing'].includes(status.state);
-  // Keep the native window large enough for Windows while shrinking the visible pill.
-  const size = barDock === 'bottom' ? [active ? 72 : 48, 32] : [32, active ? 72 : 48];
+  // A fixed native window lets CSS animate the visible pill without a window-size jump.
+  const size = barDock === 'bottom' ? [72, 32] : [32, 72];
   if (overlay.getSize().every((value, index) => value === size[index])) return;
   placingOverlay = true;
   overlay.setSize(...size);
@@ -201,14 +211,16 @@ function showDockGuides() {
   if (dockGuides.length || !showBar) return;
   for (const display of screen.getAllDisplays()) {
     const guide = new BrowserWindow({
-      ...display.bounds, frame: false, transparent: true, focusable: false,
+      ...display.workArea, frame: false, transparent: true, focusable: false,
       skipTaskbar: true, resizable: false, show: false, alwaysOnTop: true,
-      webPreferences: { contextIsolation: true, nodeIntegration: false },
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
     });
     guide.setIgnoreMouseEvents(true);
     guide.loadFile(path.join(__dirname, 'dock-guide.html')).then(() => {
       if (!guide.isDestroyed() && dockGuides.includes(guide)) {
         guide.showInactive();
+        guide.webContents.send('dock-preview', 'show');
+        if (dockPreview?.displayId === display.id) guide.webContents.send('dock-preview', dockPreview.dock);
         overlay.moveTop();
       }
     }).catch(error => console.error('Could not show dock targets:', error));
@@ -218,14 +230,154 @@ function showDockGuides() {
 }
 
 function hideDockGuides() {
-  for (const guide of dockGuides) if (!guide.isDestroyed()) guide.destroy();
+  dockPreview = null;
+  for (const guide of dockGuides) if (!guide.isDestroyed()) {
+    guide.webContents.send('dock-preview', 'hide');
+    setTimeout(() => { if (!guide.isDestroyed()) guide.destroy(); }, 240);
+  }
   dockGuides = [];
 }
 
+function visibleBar() { return showBar && Date.now() >= hideUntil; }
+function refreshBarVisibility() {
+  clearTimeout(hideTimer);
+  if (overlay && !overlay.isDestroyed()) {
+    if (visibleBar()) overlay.showInactive(); else overlay.hide();
+  }
+  if (showBar && hideUntil > Date.now()) {
+    hideTimer = setTimeout(() => { hideUntil = 0; saveUi(); refreshBarVisibility(); updateTray(); }, hideUntil - Date.now());
+  }
+}
+function osdMenuData() { return {devices:status.devices,selected:status.selected,hasTranscript:!!lastTranscript?.text,
+  lastText:lastTranscript?.text || '',language:status.language,model:status.model}; }
+function sendOsdMenuData() {
+  for (const win of [osdMenu,osdMicMenu,osdLanguageMenu]) if (win && !win.isDestroyed() && !win.webContents.isLoading())
+    win.webContents.send('yapper:osd-menu-data',osdMenuData());
+}
+function closeMicMenu() {
+  const win=osdMicMenu; osdMicMenu=null;
+  if (win && !win.isDestroyed()) win.close();
+  if (osdMenu && !osdMenu.isDestroyed()) osdMenu.webContents.send('yapper:osd-mic-state',false);
+}
+function closeLanguageMenu() {
+  const win=osdLanguageMenu; osdLanguageMenu=null;
+  if (win && !win.isDestroyed()) win.close();
+  if (osdMenu && !osdMenu.isDestroyed()) osdMenu.webContents.send('yapper:osd-language-state',false);
+}
+function closeOsdMenu() {
+  clearTimeout(menuTimer); clearTimeout(menuLeaveTimer);
+  closeMicMenu();
+  closeLanguageMenu();
+  const win=osdMenu; osdMenu=null;
+  if (win && !win.isDestroyed()) win.close();
+}
+function closeOsdMenuWhenUnfocused() {
+  setTimeout(() => {
+    const focused = BrowserWindow.getFocusedWindow();
+    if (!focused || (focused !== osdMenu && focused !== osdMicMenu && focused !== osdLanguageMenu)) closeOsdMenu();
+  }, 80);
+}
+function positionOsdMenu() {
+  if (!osdMenu || osdMenu.isDestroyed() || !overlay || overlay.isDestroyed()) return;
+  const bar=overlay.getBounds(), area=screen.getDisplayMatching(bar).workArea;
+  const [width,height]=osdMenu.getSize();
+  const desiredX=barDock==='left' ? bar.x+bar.width+8 : barDock==='right' ? bar.x-width-8 : bar.x+(bar.width-width)/2;
+  const desiredY=barDock==='bottom' ? bar.y-height-8 : bar.y+(bar.height-height)/2;
+  osdMenu.setPosition(Math.round(Math.max(area.x+8,Math.min(desiredX,area.x+area.width-width-8))),
+    Math.round(Math.max(area.y+8,Math.min(desiredY,area.y+area.height-height-8))));
+}
+function positionSubMenu(win, rowOffset) {
+  if (!win || win.isDestroyed() || !osdMenu || osdMenu.isDestroyed()) return;
+  const parent=osdMenu.getBounds(), area=screen.getDisplayMatching(parent).workArea;
+  const [width,height]=win.getSize();
+  const right=parent.x+parent.width+4;
+  const x=right+width<=area.x+area.width-8 ? right : parent.x-width-4;
+  win.setPosition(Math.round(Math.max(area.x+8,Math.min(x,area.x+area.width-width-8))),
+    Math.round(Math.max(area.y+8,Math.min(parent.y+rowOffset,area.y+area.height-height-8))));
+}
+function positionMicMenu() { positionSubMenu(osdMicMenu,98); }
+function positionLanguageMenu() { positionSubMenu(osdLanguageMenu,136); }
+function showMicMenu() {
+  if (osdMicMenu && !osdMicMenu.isDestroyed()) return;
+  if (!osdMenu || osdMenu.isDestroyed()) return;
+  closeLanguageMenu();
+  const area=screen.getDisplayMatching(osdMenu.getBounds()).workArea;
+  const height=Math.min(area.height-16,Math.max(52,20+32*(status.devices.length+1)));
+  const win=new BrowserWindow({width:216,height,frame:false,transparent:true,resizable:false,
+    focusable:true,skipTaskbar:true,alwaysOnTop:true,hasShadow:false,show:false,
+    webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}});
+  osdMicMenu=win;
+  win.loadFile(path.join(__dirname,'osd-microphones.html'));
+  win.webContents.on('did-finish-load',()=>{
+    if (osdMicMenu!==win) return;
+    win.webContents.send('yapper:osd-menu-data',osdMenuData());
+    positionMicMenu(); win.show();
+    osdMenu?.webContents.send('yapper:osd-mic-state',true);
+  });
+  win.on('closed',()=>{if(osdMicMenu===win){osdMicMenu=null;osdMenu?.webContents.send('yapper:osd-mic-state',false);}});
+  win.on('blur',closeOsdMenuWhenUnfocused);
+  positionMicMenu();
+  send({command:'microphones'});
+}
+function showLanguageMenu() {
+  if (osdLanguageMenu && !osdLanguageMenu.isDestroyed()) return;
+  if (!osdMenu || osdMenu.isDestroyed()) return;
+  closeMicMenu();
+  const win=new BrowserWindow({width:230,height:108,frame:false,transparent:true,resizable:false,
+    focusable:true,skipTaskbar:true,alwaysOnTop:true,hasShadow:false,show:false,
+    webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}});
+  osdLanguageMenu=win;
+  win.loadFile(path.join(__dirname,'osd-languages.html'));
+  win.webContents.on('did-finish-load',()=>{
+    if (osdLanguageMenu!==win) return;
+    win.webContents.send('yapper:osd-menu-data',osdMenuData());
+    positionLanguageMenu(); win.show();
+    osdMenu?.webContents.send('yapper:osd-language-state',true);
+  });
+  win.on('closed',()=>{if(osdLanguageMenu===win){osdLanguageMenu=null;osdMenu?.webContents.send('yapper:osd-language-state',false);}});
+  win.on('blur',closeOsdMenuWhenUnfocused);
+  positionLanguageMenu();
+}
+function showOsdMenu() {
+  if (Date.now()-lastMenuRequest<250) return;
+  lastMenuRequest=Date.now();
+  if (osdMenu && !osdMenu.isDestroyed()) { closeOsdMenu(); return; }
+  if (!visibleBar()) return;
+  const win=new BrowserWindow({width:242,height:296,frame:false,transparent:true,resizable:false,
+    focusable:true,skipTaskbar:true,alwaysOnTop:true,hasShadow:false,show:false,
+    webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}});
+  osdMenu=win;
+  win.loadFile(path.join(__dirname,'osd-menu.html'));
+  win.webContents.on('did-finish-load',()=>{
+    if (osdMenu!==win) return;
+    win.webContents.send('yapper:osd-menu-data',osdMenuData());
+    positionOsdMenu(); win.show();
+  });
+  win.on('closed',()=>{if(osdMenu===win){osdMenu=null;closeMicMenu();closeLanguageMenu();clearTimeout(menuTimer);}});
+  win.on('blur',closeOsdMenuWhenUnfocused);
+  positionOsdMenu();
+  menuTimer=setTimeout(closeOsdMenu,15000);
+  send({command:'microphones'});
+}
+function nearestDock(bounds) {
+  const center = {x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2};
+  return screen.getAllDisplays().flatMap(display => ['bottom','left','right'].map(dock => {
+    const [x,y] = dockPosition(display.workArea,dock,bounds.width,bounds.height);
+    return {display,dock,distance:(center.x-x-bounds.width/2)**2+(center.y-y-bounds.height/2)**2};
+  })).sort((a,b) => a.distance-b.distance)[0];
+}
+function updateDockPreview(display, dock) {
+  if (dockPreview?.displayId === display.id && dockPreview.dock === dock) return;
+  dockPreview = {displayId:display.id,dock};
+  for (const guide of dockGuides) if (!guide.isDestroyed() && !guide.webContents.isLoading()) {
+    const guideDisplay = screen.getDisplayMatching(guide.getBounds());
+    guide.webContents.send('dock-preview',guideDisplay.id === display.id ? dock : null);
+  }
+}
 function uiPath() { return path.join(app.getPath('userData'), 'ui.json'); }
 
 function saveUi() {
-  try { fs.writeFileSync(uiPath(), JSON.stringify({ showBar, barDock, barDisplayId, keepHistory, sounds })); }
+  try { fs.writeFileSync(uiPath(), JSON.stringify({ showBar, barDock, barDisplayId, keepHistory, sounds, hideUntil })); }
   catch (error) { console.error('Could not save bar position:', error); }
 }
 
@@ -235,6 +387,7 @@ function loadUi() {
     showBar = saved.showBar !== false;
     keepHistory = saved.keepHistory !== false;
     sounds = !!saved.sounds;
+    hideUntil = Number(saved.hideUntil) || 0;
     if (['bottom', 'left', 'right'].includes(saved.barDock)) barDock = saved.barDock;
     if (Number.isInteger(saved.barDisplayId)) barDisplayId = saved.barDisplayId;
   } catch { /* defaults on first run */ }
@@ -248,10 +401,23 @@ function createOverlay() {
   });
   overlay.loadFile(path.join(__dirname, 'overlay.html'));
   overlay.webContents.on('did-finish-load', broadcast);
-  overlay.on('will-move', () => showDockGuides());
+  overlay.webContents.on('context-menu', event => { event.preventDefault(); showOsdMenu(); });
+  overlay.on('system-context-menu', event => { event.preventDefault(); showOsdMenu(); });
+  overlay.on('will-move', (_event, newBounds) => {
+    if (placingOverlay) return;
+    showDockGuides();
+    const closest = nearestDock(newBounds);
+    updateDockPreview(closest.display, closest.dock);
+  });
   overlay.on('moved', () => {
     if (placingOverlay) return;
     const bounds = overlay.getBounds();
+    if (overlayDrag) {
+      clearTimeout(savePositionTimer);
+      const closest = nearestDock(bounds);
+      updateDockPreview(closest.display, closest.dock);
+      return;
+    }
     const currentDisplay = screen.getAllDisplays().find(item => item.id === barDisplayId) || screen.getPrimaryDisplay();
     const [homeX, homeY] = dockPosition(currentDisplay.workArea, barDock, bounds.width, bounds.height);
     if (Math.abs(bounds.x - homeX) <= 1 && Math.abs(bounds.y - homeY) <= 1) {
@@ -260,16 +426,9 @@ function createOverlay() {
       return;
     }
     clearTimeout(savePositionTimer);
+    const closest = nearestDock(bounds);
+    updateDockPreview(closest.display, closest.dock);
     savePositionTimer = setTimeout(() => {
-      const bounds = overlay.getBounds();
-      const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
-      const candidates = screen.getAllDisplays().flatMap(display =>
-        ['bottom', 'left', 'right'].map(dock => {
-          const [x, y] = dockPosition(display.workArea, dock, bounds.width, bounds.height);
-          return { display, dock, distance: (center.x - x - bounds.width / 2) ** 2 +
-            (center.y - y - bounds.height / 2) ** 2 };
-        }));
-      const closest = candidates.sort((a, b) => a.distance - b.distance)[0];
       barDock = closest.dock;
       barDisplayId = closest.display.id;
       broadcast();
@@ -279,7 +438,7 @@ function createOverlay() {
     }, 180);
   });
   positionOverlay();
-  if (showBar) overlay.showInactive();
+  refreshBarVisibility();
 }
 
 function positionTranscriptCard() {
@@ -354,12 +513,10 @@ function updateTray() {
     { label: 'Copy Last Transcript', enabled: !!lastTranscript, click: () => {
       if (lastTranscript) clipboard.writeText(lastTranscript.text);
     } },
-    { label: 'Show Flow Bar', type: 'checkbox', checked: showBar, click: (item) => {
-      showBar = item.checked;
+    { label: 'Show Flow Bar', type: 'checkbox', checked: visibleBar(), click: (item) => {
+      showBar = item.checked; hideUntil = 0;
       if (!showBar) hideDockGuides();
-      if (overlay && !overlay.isDestroyed()) {
-        if (showBar) overlay.showInactive(); else overlay.hide();
-      }
+      refreshBarVisibility();
       saveUi();
       settings?.webContents.send('library-changed');
     } },
@@ -391,7 +548,11 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler((contents, permission) =>
     permission === 'media' && contents === setup?.webContents);
   loadUi();
-  try { history = require('./history')(path.join(app.getPath('userData'), 'dictations.sqlite')); }
+  try {
+    history = require('./history')(path.join(app.getPath('userData'), 'dictations.sqlite'));
+    const savedText = history.latest();
+    if (savedText) lastTranscript = { text: savedText, pasted: false, reason: '' };
+  }
   catch (err) { console.error('History unavailable', err); }
   const icon = nativeImage.createFromPath(appIcon);
   if (icon.isEmpty()) throw new Error(`Could not load application icon: ${appIcon}`);
@@ -436,19 +597,21 @@ ipcMain.handle('library', (event, action, value) => {
   if (event.sender !== settings?.webContents) throw Error('Invalid window');
   if (action === 'delete') {
     history.remove(value);
-    lastTranscript = null;
+    const savedText = history.latest();
+    lastTranscript = savedText ? { text: savedText, pasted: false, reason: '' } : null;
     transcriptCard?.hide();
     updateTray();
+    sendOsdMenuData();
   } else if (action === 'bar') {
-    showBar = !!value;
-    if (showBar) overlay.showInactive(); else overlay.hide();
+    showBar = !!value; hideUntil = 0;
+    refreshBarVisibility();
     updateTray();
   } else if (action === 'save') keepHistory = !!value;
   else if (action === 'sounds') sounds = !!value;
   else if (action === 'login') app.setLoginItemSettings({openAtLogin: !!value, args: loginArgs});
   else if (action === 'copy') return clipboard.writeText(String(value));
   else if (action === 'read') return {
-    ...(history?.read(value) ?? {rows:[],days:[],unavailable:true}), showBar, keepHistory, sounds,
+    ...(history?.read(value) ?? {rows:[],days:[],unavailable:true}), showBar:visibleBar(), keepHistory, sounds,
     login: process.platform === 'win32' && app.getLoginItemSettings({args: loginArgs}).openAtLogin
   };
   saveUi();
@@ -481,9 +644,76 @@ ipcMain.on('yapper:command', (_event, command) => {
   }
 });
 
+ipcMain.on('yapper:osd-menu-pointer',(event,state)=>{
+  if (![osdMenu?.webContents,osdMicMenu?.webContents,osdLanguageMenu?.webContents].includes(event.sender)) return;
+  clearTimeout(menuLeaveTimer);
+  if (state==='leave') menuLeaveTimer=setTimeout(closeOsdMenu,650);
+  clearTimeout(menuTimer); menuTimer=setTimeout(closeOsdMenu,15000);
+});
+ipcMain.on('yapper:osd-drag', (event, phase) => {
+  if (event.sender !== overlay?.webContents || !overlay || overlay.isDestroyed()) return;
+  if (phase === 'start') {
+    overlayDrag = { cursor: screen.getCursorScreenPoint(), bounds: overlay.getBounds(), moved: false };
+    return;
+  }
+  if (!overlayDrag) return;
+  if (phase === 'move') {
+    const cursor = screen.getCursorScreenPoint();
+    const x = Math.round(overlayDrag.bounds.x + cursor.x - overlayDrag.cursor.x);
+    const y = Math.round(overlayDrag.bounds.y + cursor.y - overlayDrag.cursor.y);
+    if (Math.abs(x - overlayDrag.bounds.x) + Math.abs(y - overlayDrag.bounds.y) < 3) return;
+    overlayDrag.moved = true;
+    showDockGuides();
+    overlay.setPosition(x, y);
+    const closest = nearestDock(overlay.getBounds());
+    updateDockPreview(closest.display, closest.dock);
+    return;
+  }
+  if (phase === 'end') {
+    const moved = overlayDrag.moved;
+    overlayDrag = null;
+    if (!moved) return;
+    clearTimeout(savePositionTimer);
+    const closest = nearestDock(overlay.getBounds());
+    barDock = closest.dock;
+    barDisplayId = closest.display.id;
+    broadcast();
+    positionOverlay();
+    saveUi();
+    hideDockGuides();
+  }
+});
+ipcMain.on('yapper:osd-menu-action',(event,action,value)=>{
+  if (![osdMenu?.webContents,osdMicMenu?.webContents,osdLanguageMenu?.webContents].includes(event.sender)) return;
+  if (action==='microphone-open' && event.sender===osdMenu?.webContents) {showMicMenu();return;}
+  if (action==='microphone-close') {closeMicMenu();return;}
+  if (action==='language-open' && event.sender===osdMenu?.webContents) {showLanguageMenu();return;}
+  if (action==='language-close') {closeLanguageMenu();return;}
+  closeOsdMenu();
+  if (action==='hide') {
+    hideUntil=Date.now()+60*60*1000;
+    refreshBarVisibility();saveUi();updateTray();
+  } else if (action==='settings') openSettings('general');
+  else if (action==='history') openSettings('home');
+  else if (action==='microphone-select') {
+    if (value===null || (value && typeof value.name==='string' && typeof value.hostapi==='string' &&
+      status.devices.some(device=>device.name===value.name && device.hostapi===value.hostapi)))
+      send({command:'microphone',device:value});
+  } else if (action==='language-select' && ['english','hinglish'].includes(value)) {
+    if (!send({command:'language',language:value})) {
+      status.error='The speech engine is not running.';
+      broadcast();
+    }
+  } else if (action==='paste' && lastTranscript?.text) {
+    clipboard.writeText(lastTranscript.text);
+    setTimeout(()=>send({command:'paste_last'}),90);
+  }
+});
+
 app.on('before-quit', () => {
   quitting = true;
   hideDockGuides();
+  closeOsdMenu();
   history?.close();
   send({ command: 'quit' });
   setTimeout(() => { if (bridge && !bridge.killed) bridge.kill(); }, 1500).unref();

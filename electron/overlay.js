@@ -5,13 +5,57 @@ const labels = {
 };
 
 const bars = document.querySelectorAll('.wave i');
+const pill = document.getElementById('bar');
+const heights = Array(bars.length).fill(2);
+const targets = Array(bars.length).fill(2);
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let animationFrame = 0;
+function animateWave() {
+  animationFrame = 0;
+  let moving = false;
+  bars.forEach((bar, index) => {
+    const difference = targets[index] - heights[index];
+    heights[index] += difference * 0.28;
+    if (Math.abs(difference) < 0.08) heights[index] = targets[index];
+    else moving = true;
+    bar.style.height = `${heights[index].toFixed(2)}px`;
+  });
+  if (moving) animationFrame = requestAnimationFrame(animateWave);
+}
+function setWaveLevels(levels) {
+  bars.forEach((bar, index) => {
+    targets[index] = 2 + 8 * Math.max(0, Math.min(1, Number(levels[index]) || 0));
+    if (reducedMotion.matches) {
+      heights[index] = targets[index];
+      bar.style.height = `${heights[index]}px`;
+    }
+  });
+  if (!reducedMotion.matches && !animationFrame) animationFrame = requestAnimationFrame(animateWave);
+}
+let dragging = false;
+pill.addEventListener('pointerdown', event => {
+  if (event.button !== 0) return;
+  dragging = true;
+  pill.setPointerCapture(event.pointerId);
+  pill.classList.add('dragging');
+  window.yapper.osdDrag('start');
+});
+pill.addEventListener('pointermove', () => { if (dragging) window.yapper.osdDrag('move'); });
+function endDrag() {
+  if (!dragging) return;
+  dragging = false;
+  pill.classList.remove('dragging');
+  window.yapper.osdDrag('end');
+}
+pill.addEventListener('pointerup', endDrag);
+pill.addEventListener('pointercancel', endDrag);
 let decay;
 function quiet() {
-  bars.forEach(bar => { bar.style.height = '2px'; });
+  setWaveLevels(Array(bars.length).fill(0));
 }
 window.yapper.onMeter(levels => {
   if (!document.getElementById('bar').classList.contains('listening')) return;
-  bars.forEach((bar, index) => { bar.style.height = (2 + 10 * levels[index]) + 'px'; });
+  setWaveLevels(levels);
   clearTimeout(decay);
   decay = setTimeout(quiet, 220);
 });
@@ -20,7 +64,9 @@ function render(status) {
   const state = status.ready ? status.state : (status.state === 'error' ? 'error' : 'loading');
   const bar = document.getElementById('bar');
   document.body.classList.toggle('side', status.dock === 'left' || status.dock === 'right');
-  bar.className = `bar ${state}`;
+  document.body.classList.toggle('dock-left', status.dock === 'left');
+  document.body.classList.toggle('dock-right', status.dock === 'right');
+  bar.className = `bar ${state}${dragging ? ' dragging' : ''}`;
   if (state !== 'listening') quiet();
   bar.setAttribute('aria-label', labels[state] || labels.idle);
 }

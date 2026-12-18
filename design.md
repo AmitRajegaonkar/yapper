@@ -34,3 +34,25 @@ Follow the [shadcn component gallery](https://www.shadcn.io/ui) for sidebar, car
 Use 18px outline icons with rounded strokes. Every icon button needs an accessible name and visible keyboard focus. Keep destructive confirmations explicit. Use short temporary confirmations for copying. The floating dictation bar remains independent of the dashboard and must never take typing focus.
 
 The two optional display font binaries are intentionally absent from the public repository. The CSS falls back to Segoe UI when the licensed files are not present in `assets/`.
+
+## Experience priorities
+
+1. **Dictation comes first.** Opening the dashboard starts on History. The floating bar stays available but never steals focus from the text field where the user is typing. A shortcut must respond immediately; do not delay it for decorative motion.
+2. **Show the result and its state.** A saved transcript is readable in History and available from the OSD menu after restart. If insertion fails, show the complete text and a copy action. A model switch explains that the local engine is reloading and when it is ready again.
+3. **Keep users in control.** Language is the everyday model choice: English uses Moonshine; Hinglish uses Whisper Tiny. Put advanced file and compute choices in System settings. Name the active microphone and model wherever the user chooses them.
+4. **Use honest data.** History and Insights come only from saved dictations. Empty and unknown values have explicit states; never replace them with sample metrics.
+
+## Interaction details
+
+- Give every visible control a clear hover, pressed, disabled, and keyboard focus state. Icon-only actions need an accessible name. History copy and delete actions remain visible without hover so keyboard and low-vision users can discover them.
+- Use a 2 px violet focus ring with a 2 px offset. Keep body text and transcript contrast high against the dark surface; secondary labels must remain legible without hover.
+- Keep controls at least 34 px high. Group related settings inside a card, use a short explanation directly under choices that restart the engine, and show save or error feedback next to the action that caused it.
+- For pointer press feedback, use a subtle scale around 0.98 for occasional actions. Animate only transform, opacity, and color. Keep hover feedback around 120 ms and small popovers under 200 ms. Respect reduced-motion settings. Never animate the frequent keyboard dictation shortcut or make its result wait for a transition.
+- Anchor a submenu beside its parent row. Closing by Escape, outside click, or changing focus must restore the previous state. A dragged OSD shows the available bottom, left, and right destinations before release.
+- Show dates and times in the user's local time. Truncate previews only in compact surfaces; preserve the full transcript in History, copy, and the fallback text card.
+
+## Release checks
+
+- Check the dashboard at its 1180 × 810 default size and 820 × 590 minimum size. The compact layout should keep the first History item in view below the summary cards. Long transcripts, empty history, long device names, and large numbers must stay readable without horizontal overflow.
+- Navigate every visible action with a keyboard. Focus must be visible, confirmation dialogs must identify the destructive action, and the date filter must have a spoken label.
+- Test the OSD on bottom, left, and right edges. Its menus must fit on screen, show the selected device and language, and keep the last saved transcript available after restart.

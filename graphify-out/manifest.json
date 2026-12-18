@@ -1,0 +1,236 @@
+{
+  "electron/dashboard-smoke.js": {
+    "mtime": 1797544930.3156166,
+    "seen": 1797561604.5657945,
+    "ast_hash": "4b81584fbf2f907dcbb77b9a92301b08",
+    "semantic_hash": "4b81584fbf2f907dcbb77b9a92301b08"
+  },
+  "electron/dashboard.css": {
+    "mtime": 1797546788.679906,
+    "seen": 1797561604.565807,
+    "ast_hash": "2bcf9a793f76c4c9e0c3b9399cc0a53e",
+    "semantic_hash": "2bcf9a793f76c4c9e0c3b9399cc0a53e"
+  },
+  "electron/dashboard.js": {
+    "mtime": 1797542162.5192597,
+    "seen": 1797561604.5658135,
+    "ast_hash": "55b14cdc6c9350e6f01fc3fe2478e91c",
+    "semantic_hash": "55b14cdc6c9350e6f01fc3fe2478e91c"
+  },
+  "electron/history.js": {
+    "mtime": 1797541955.3805163,
+    "seen": 1797561604.565817,
+    "ast_hash": "0aa8ce4bce21978a92306d21d3e09470",
+    "semantic_hash": "0aa8ce4bce21978a92306d21d3e09470"
+  },
+  "electron/main.js": {
+    "mtime": 1797546455.0870845,
+    "seen": 1797561604.5658205,
+    "ast_hash": "24ece6c7b0b922c4544e513cabaa3d16",
+    "semantic_hash": "24ece6c7b0b922c4544e513cabaa3d16"
+  },
+  "electron/overlay.js": {
+    "mtime": 1797543247.9871204,
+    "seen": 1797561604.5658236,
+    "ast_hash": "cae2c88de3cc25825dcae57a1289bc5b",
+    "semantic_hash": "cae2c88de3cc25825dcae57a1289bc5b"
+  },
+  "electron/package.json": {
+    "mtime": 1797547171.8780215,
+    "seen": 1797561604.5658271,
+    "ast_hash": "d5e3e9c61f88be086e29de05e5b2858e",
+    "semantic_hash": "d5e3e9c61f88be086e29de05e5b2858e"
+  },
+  "electron/preload.js": {
+    "mtime": 1797544728.1208086,
+    "seen": 1797561604.56583,
+    "ast_hash": "a57a6cb0feb5ea9b9d81cd85918323b2",
+    "semantic_hash": "a57a6cb0feb5ea9b9d81cd85918323b2"
+  },
+  "electron/settings.js": {
+    "mtime": 1797544983.0966115,
+    "seen": 1797561604.5658326,
+    "ast_hash": "ce7b1fc58bb5b0e720f23e394c08303e",
+    "semantic_hash": "ce7b1fc58bb5b0e720f23e394c08303e"
+  },
+  "electron/setup.css": {
+    "mtime": 1797546788.680911,
+    "seen": 1797561604.5658357,
+    "ast_hash": "ceeb9244071c7bd29c287a5a7e2ec80c",
+    "semantic_hash": "ceeb9244071c7bd29c287a5a7e2ec80c"
+  },
+  "electron/setup.js": {
+    "mtime": 1797544909.3322673,
+    "seen": 1797561604.5658386,
+    "ast_hash": "38fe6a4e60f8a97035bd28472961b21b",
+    "semantic_hash": "38fe6a4e60f8a97035bd28472961b21b"
+  },
+  "electron/smoke.js": {
+    "mtime": 1797534539.3142202,
+    "seen": 1797561604.565842,
+    "ast_hash": "2fd2ff1059d49b3f5787937befa17878",
+    "semantic_hash": "2fd2ff1059d49b3f5787937befa17878"
+  },
+  "electron/start.js": {
+    "mtime": 1797534822.0876944,
+    "seen": 1797561604.5658445,
+    "ast_hash": "3f0edd55ba12bb6b0f51244183405243",
+    "semantic_hash": "3f0edd55ba12bb6b0f51244183405243"
+  },
+  "electron/transcript.js": {
+    "mtime": 1797540123.0946918,
+    "seen": 1797561604.5658476,
+    "ast_hash": "b26da873c3d197528762058e8c116f31",
+    "semantic_hash": "b26da873c3d197528762058e8c116f31"
+  },
+  "run.py": {
+    "mtime": 1797543835.527977,
+    "seen": 1797561604.56585,
+    "ast_hash": "1ddcfd4bb902fb00f55c9e6c69d0a2cb",
+    "semantic_hash": "1ddcfd4bb902fb00f55c9e6c69d0a2cb"
+  },
+  "yapper/__init__.py": {
+    "mtime": 1797520376.4444487,
+    "seen": 1797561604.5658529,
+    "ast_hash": "1cf1417e43e2ce27e21b2f8ae7ace6ee",
+    "semantic_hash": "1cf1417e43e2ce27e21b2f8ae7ace6ee"
+  },
+  "yapper/__main__.py": {
+    "mtime": 1797520376.4444487,
+    "seen": 1797561604.5658557,
+    "ast_hash": "363d333fb01420b745371337db7ce83d",
+    "semantic_hash": "363d333fb01420b745371337db7ce83d"
+  },
+  "yapper/app.py": {
+    "mtime": 1797544983.7884145,
+    "seen": 1797561604.5658586,
+    "ast_hash": "ada1663b4bce76f6a9fa5536abc24efa",
+    "semantic_hash": "ada1663b4bce76f6a9fa5536abc24efa"
+  },
+  "yapper/asr.py": {
+    "mtime": 1797543781.992975,
+    "seen": 1797561604.5658615,
+    "ast_hash": "24078c61e6cddbd7e2d3aa8373e0a83f",
+    "semantic_hash": "24078c61e6cddbd7e2d3aa8373e0a83f"
+  },
+  "yapper/bridge.py": {
+    "mtime": 1797544740.868124,
+    "seen": 1797561604.5658648,
+    "ast_hash": "357f6bd0b5936a6ade66d56910cd2f06",
+    "semantic_hash": "357f6bd0b5936a6ade66d56910cd2f06"
+  },
+  "yapper/cleanup.py": {
+    "mtime": 1797538032.4193525,
+    "seen": 1797561604.5658674,
+    "ast_hash": "3fa14ab82abb6eda18e73f6fa79ba6ac",
+    "semantic_hash": "3fa14ab82abb6eda18e73f6fa79ba6ac"
+  },
+  "yapper/config.py": {
+    "mtime": 1797544728.684123,
+    "seen": 1797561604.56587,
+    "ast_hash": "b023951c59c6e94f227c49426ef344b5",
+    "semantic_hash": "b023951c59c6e94f227c49426ef344b5"
+  },
+  "yapper/controller.py": {
+    "mtime": 1797543783.2586577,
+    "seen": 1797561604.565874,
+    "ast_hash": "ff5f184a416d15cc06b829d27b6edf28",
+    "semantic_hash": "ff5f184a416d15cc06b829d27b6edf28"
+  },
+  "yapper/hotkey.py": {
+    "mtime": 1797540802.9670243,
+    "seen": 1797561604.5658772,
+    "ast_hash": "af51d881b63640eccee4b86fb1d482ca",
+    "semantic_hash": "af51d881b63640eccee4b86fb1d482ca"
+  },
+  "yapper/mascot.py": {
+    "mtime": 1797539620.5475028,
+    "seen": 1797561604.56588,
+    "ast_hash": "d754b8a4ebc7db8596867fae8668d460",
+    "semantic_hash": "d754b8a4ebc7db8596867fae8668d460"
+  },
+  "yapper/models.py": {
+    "mtime": 1797547226.24895,
+    "seen": 1797561604.5658832,
+    "ast_hash": "7c576ceb136a5c04739c3533de2b2517",
+    "semantic_hash": "7c576ceb136a5c04739c3533de2b2517"
+  },
+  "yapper/moonshine.py": {
+    "mtime": 1797543782.6365452,
+    "seen": 1797561604.5658863,
+    "ast_hash": "148d968912f12d17a2fd4c3c90b7b051",
+    "semantic_hash": "148d968912f12d17a2fd4c3c90b7b051"
+  },
+  "yapper/paste.py": {
+    "mtime": 1797540171.3854165,
+    "seen": 1797561604.565889,
+    "ast_hash": "c733adbc0380622f2a696c44f2484ea7",
+    "semantic_hash": "c733adbc0380622f2a696c44f2484ea7"
+  },
+  "yapper/recorder.py": {
+    "mtime": 1797542379.3949966,
+    "seen": 1797561604.5658915,
+    "ast_hash": "cdd1db0f3cb2ede2c10fee096156b184",
+    "semantic_hash": "cdd1db0f3cb2ede2c10fee096156b184"
+  },
+  "yapper/transcribe.py": {
+    "mtime": 1797537908.6320767,
+    "seen": 1797561604.5658946,
+    "ast_hash": "89eea7eeb97af5d6396ca7a19276c8a6",
+    "semantic_hash": "89eea7eeb97af5d6396ca7a19276c8a6"
+  },
+  "README.md": {
+    "mtime": 1797547989.9829147,
+    "seen": 1797561604.5658977,
+    "ast_hash": "9ff65a0441b74b9c1013e483de379929",
+    "semantic_hash": "9ff65a0441b74b9c1013e483de379929"
+  },
+  "design.md": {
+    "mtime": 1797547498.8701847,
+    "seen": 1797561604.5659008,
+    "ast_hash": "4b842b670ac1a854d849743c78244c30",
+    "semantic_hash": "4b842b670ac1a854d849743c78244c30"
+  },
+  "electron/dock-guide.html": {
+    "mtime": 1797543395.9071484,
+    "seen": 1797561604.565904,
+    "ast_hash": "3014fb9a21ab386cdcd2d1160a139b99",
+    "semantic_hash": "3014fb9a21ab386cdcd2d1160a139b99"
+  },
+  "electron/overlay.html": {
+    "mtime": 1797543395.3135755,
+    "seen": 1797561604.5659068,
+    "ast_hash": "e7627e68c129ee91de3435a7472f3f3e",
+    "semantic_hash": "e7627e68c129ee91de3435a7472f3f3e"
+  },
+  "electron/settings.html": {
+    "mtime": 1797547226.2439232,
+    "seen": 1797561604.5659094,
+    "ast_hash": "4a7abe5494e99c93963d384785bd1649",
+    "semantic_hash": "4a7abe5494e99c93963d384785bd1649"
+  },
+  "electron/setup.html": {
+    "mtime": 1797544865.0629172,
+    "seen": 1797561604.5659122,
+    "ast_hash": "43eac616d637de368f7ed7d6910302c5",
+    "semantic_hash": "43eac616d637de368f7ed7d6910302c5"
+  },
+  "electron/transcript.html": {
+    "mtime": 1797539448.5597947,
+    "seen": 1797561604.5659153,
+    "ast_hash": "e78b2a50d8a4c0da6cfc28338ccb8c2d",
+    "semantic_hash": "e78b2a50d8a4c0da6cfc28338ccb8c2d"
+  },
+  "requirements-gpu.txt": {
+    "mtime": 1797520376.4414482,
+    "seen": 1797561604.5659182,
+    "ast_hash": "f596d55344637462e427b8deb63b6cda",
+    "semantic_hash": "f596d55344637462e427b8deb63b6cda"
+  },
+  "requirements.txt": {
+    "mtime": 1797528183.289776,
+    "seen": 1797561604.5659208,
+    "ast_hash": "5626825de308118f97108e016ef78d03",
+    "semantic_hash": "5626825de308118f97108e016ef78d03"
+  }
+}

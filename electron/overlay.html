@@ -4,30 +4,47 @@
   <meta charset="utf-8">
   <style>
     html, body { width:100%; height:100%; margin:0; overflow:hidden; background:transparent; }
-    body { display:grid; place-items:center; }
-    body.side .bar { width:12px; height:44px; }
-    body.side .bar.listening, body.side .bar.processing { width:22px; height:70px; }
-    body.side .wave { transform:rotate(90deg); }
+    body { display:grid; place-items:end center; box-sizing:border-box; padding-bottom:2px; }
+    body.dock-left { place-items:center start; padding:0 0 0 2px; }
+    body.dock-right { place-items:center end; padding:0 2px 0 0; }
+    body.side .bar { width:11px; height:38px; }
+    body.side .bar:hover:not(.listening):not(.processing) { width:22px; height:54px; }
+    body.side .bar.listening, body.side .bar.processing { width:20px; height:60px; }
+    body.side .wave { transform:rotate(90deg) scale(.72); }
+    body.side .listening .wave, body.side .processing .wave { transform:rotate(90deg) scale(1); }
     .bar {
-      width:44px; height:12px;
-      display:grid; place-items:center; box-sizing:border-box;
+      width:38px; height:11px;
+      position:relative; box-sizing:border-box; overflow:hidden;
       border:1px solid #ffffff55; border-radius:999px;
-      background:rgba(5,5,5,.94); -webkit-app-region:drag;
+      background:rgba(5,5,5,.94); cursor:default; user-select:none; touch-action:none;
+      transition:width 220ms cubic-bezier(.2,.8,.2,1),height 220ms cubic-bezier(.2,.8,.2,1),border-color 180ms ease;
+      will-change:width,height;
     }
+    .bar.dragging { cursor:default; }
+    .bar:hover:not(.listening):not(.processing) { width:54px; height:22px; border-color:#ffffff88; }
+    .center-layer { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; }
+    .bar .mic-icon { width:15px; height:15px; display:block; opacity:0; transform:scale(.65);
+      filter:brightness(0) invert(1); pointer-events:none;
+      transition:opacity 170ms ease,transform 220ms cubic-bezier(.2,.8,.2,1); }
+    .bar:hover:not(.listening):not(.processing) .mic-icon { opacity:.95; transform:scale(1); }
+    .bar.listening .mic-icon, .bar.processing .mic-icon { opacity:0; transform:scale(.65); }
     .bar.error { border-color:#ff6045; }
-    .listening, .processing { width:70px; height:22px; border-color:#ffffff88; }
-    .wave { display:none; align-items:center; gap:3px; }
-    .listening .wave, .processing .wave { display:flex; }
+    .listening, .processing { width:60px; height:20px; border-color:#ffffff88; }
+    .wave { display:flex; align-items:center; gap:2.5px; opacity:0; transform:scale(.72);
+      pointer-events:none; transition:opacity 170ms ease,transform 220ms cubic-bezier(.2,.8,.2,1); }
+    .listening .wave, .processing .wave { opacity:1; transform:scale(1); }
     .wave i {
-      width:2px; height:2px; border-radius:2px;
-      background:#f4f4f4; transition:height 75ms ease-out;
+      width:1.5px; height:2px; border-radius:2px;
+      background:#f4f4f4;
     }
     .processing .wave { opacity:.55; }
+    @media(prefers-reduced-motion:reduce){.bar,.bar .mic-icon,.wave,.wave i{transition:none}}
   </style>
 </head>
 <body>
   <div class="bar loading" id="bar" role="status" aria-live="polite" aria-label="Starting Yapper">
-    <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    <span class="center-layer" aria-hidden="true"><img class="mic-icon" src="icons/mic-audio-lines.svg" alt="" draggable="false"></span>
+    <span class="center-layer" aria-hidden="true"><span class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></span>
   </div>
   <script src="overlay.js"></script>
 </body>

@@ -1,0 +1,22 @@
+﻿<!doctype html><html lang="en"><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:transparent;font:500 12px/1.25 'Segoe UI',sans-serif;color:#202020}
+.menu{margin:4px;padding:7px;background:#fbfaf8;border:1px solid #dedbd6;border-radius:11px;box-shadow:0 10px 24px #0003;opacity:0;transform:translateY(4px) scale(.98);transform-origin:bottom center;transition:opacity 140ms ease,transform 140ms ease}
+body.ready .menu{opacity:1;transform:none}
+button{width:100%;height:35px;display:flex;align-items:center;gap:10px;text-align:left;border:0;border-radius:6px;background:transparent;color:inherit;padding:0 9px;font:inherit;cursor:pointer;white-space:nowrap}
+button+button{margin-top:3px}
+button:hover,button:focus-visible,button.active{background:#eae8e4;outline:none}button:disabled{color:#929292;cursor:default}button:disabled img{opacity:.45}
+.stack{min-width:0;display:flex;flex-direction:column;gap:3px;line-height:1.2}.stack small{display:block;max-width:178px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#777;font-size:10px;font-weight:400;line-height:1.3}
+button:disabled .stack small{color:#aaa}#language,#paste{height:46px}
+.icon{width:14px;height:14px;flex:none}.arrow{margin-left:auto;width:12px;height:12px}.divider{height:1px;background:#e6e3dd;margin:6px 7px}
+@media(prefers-reduced-motion:reduce){.menu{transition:none}}
+</style></head><body><div class="menu">
+<button data-action="hide"><img class="icon" src="icons/clock-3.svg" alt="">Hide for 1 hour</button>
+<button data-action="settings"><img class="icon" src="icons/settings.svg" alt="">Settings</button>
+<div class="divider"></div>
+<button id="microphone" aria-haspopup="menu" aria-expanded="false"><img class="icon" src="icons/mic.svg" alt="">Microphone<img class="arrow" src="icons/chevron-right.svg" alt=""></button>
+<button id="language" aria-haspopup="menu" aria-expanded="false"><img class="icon" src="icons/languages.svg" alt=""><span class="stack"><span>Language</span><small id="language-model"></small></span><img class="arrow" src="icons/chevron-right.svg" alt=""></button>
+<div class="divider"></div>
+<button data-action="history"><img class="icon" src="icons/list.svg" alt="">Transcript history</button>
+<button data-action="paste" id="paste"><img class="icon" src="icons/clipboard-paste.svg" alt=""><span class="stack"><span>Paste last transcript</span><small id="last-preview"></small></span></button>
+</div><script src="osd-menu.js"></script></body></html>
