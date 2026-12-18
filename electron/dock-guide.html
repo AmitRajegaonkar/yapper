@@ -1,19 +1,18 @@
 ﻿<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><style>
   html,body { margin:0; width:100%; height:100%; overflow:hidden; }
-  body { opacity:0; background:rgba(0,0,0,.24); transition:opacity 200ms ease; }
+  body { background:rgba(0,0,0,.24); }
   body.visible { opacity:1; }
-  .target { position:absolute; background:rgba(255,255,255,.42); border:1px solid rgba(255,255,255,.65); box-shadow:0 4px 28px #0005; transition:background 170ms ease,box-shadow 170ms ease; }
+  .target { position:absolute; background:rgba(255,255,255,.42); border:1px solid rgba(255,255,255,.65); box-shadow:0 4px 28px #0005; }
   .left,.right { width:88px; height:132px; top:50%; transform:translateY(-50%); border-radius:48px; }
   .left { left:0; } .right { right:0; }
   .bottom { width:132px; height:90px; bottom:0; left:50%; transform:translateX(-50%); border-radius:48px 48px 0 0; }
   body.preview-left .left,body.preview-right .right,body.preview-bottom .bottom { background:rgba(255,255,255,.86); box-shadow:0 0 0 4px #fff5,0 8px 36px #0006; }
-  .target::after { content:''; position:absolute; width:44px; height:12px; border-radius:999px; background:#111; opacity:0; transition:opacity 130ms ease; }
+  .target::after { content:''; position:absolute; width:44px; height:12px; border-radius:999px; background:#111; opacity:0; }
   .left::after,.right::after { width:12px; height:44px; top:50%; transform:translateY(-50%); }
   .left::after { left:4px; } .right::after { right:4px; }
   .bottom::after { left:50%; bottom:4px; transform:translateX(-50%); }
   body.preview-left .left::after,body.preview-right .right::after,body.preview-bottom .bottom::after { opacity:.86; }
-  @media(prefers-reduced-motion:reduce){body,.target,.target::after{transition:none}}
 </style></head><body>
   <div class="target left"></div><div class="target right"></div><div class="target bottom"></div>
   <script src="dock-guide.js"></script>

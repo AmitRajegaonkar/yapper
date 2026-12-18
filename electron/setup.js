@@ -88,11 +88,19 @@ document.querySelectorAll('[data-language]').forEach(button => button.onclick = 
 });
 $('finish').onclick = async () => {
   $('finish').disabled = true;
+  $('finish').textContent = 'You’re all set';
+  $('finish').classList.add('completing');
   try {
     const microphoneLabel = $('microphones').selectedOptions[0]?.textContent || '';
     stopMicrophone();
+    await new Promise(resolve => setTimeout(resolve, 180));
     await window.yapper.finishSetup({language:selectedLanguage, hotkey:$('shortcut').value, microphoneLabel});
   }
-  catch (error) { $('finish-error').textContent = error.message; $('finish').disabled = false; }
+  catch (error) {
+    $('finish-error').textContent = error.message;
+    $('finish').disabled = false;
+    $('finish').textContent = 'Finish setup';
+    $('finish').classList.remove('completing');
+  }
 };
 window.addEventListener('pagehide', stopMicrophone);

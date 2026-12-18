@@ -24,6 +24,14 @@ app.whenReady().then(async()=>{
   }))()`);
   if(compact.overflow||!compact.historyVisible||compact.dateLabel!=='Filter dictations by date')
     throw Error('Compact dashboard layout failed: '+JSON.stringify(compact));
+  for (const page of ['general','system','privacy','dictionary','writing']) {
+    const layout=await win.webContents.executeJavaScript(`(()=>{
+      navigate('${page}');
+      const section=document.getElementById('${page}');
+      return {visible:!section.hidden,overflow:document.documentElement.scrollWidth>innerWidth};
+    })()`);
+    if (!layout.visible||layout.overflow) throw Error(`${page} compact layout failed: ${JSON.stringify(layout)}`);
+  }
   win.setSize(1180,810);
   const result=await win.webContents.executeJavaScript(`(async()=>{
     await refresh();
@@ -36,13 +44,11 @@ app.whenReady().then(async()=>{
     return {text,speed,cells,system:!!document.querySelector('#system').offsetWidth,language:!!document.querySelector('#language')};
   })()`);
   console.log(result);
-  if (process.env.YAPPER_PAGE_REVIEW) {
-    for (const page of ['general','system','privacy','dictionary','writing']) {
-      await win.webContents.executeJavaScript(`navigate('${page}')`);
-      await new Promise(resolve=>setTimeout(resolve,70));
-      fs.writeFileSync(path.join(__dirname,`.page-${page}.png`),(await win.webContents.capturePage()).toPNG());
-    }
-  }
+  const copyStyle=await win.webContents.executeJavaScript(`(()=>{
+    document.querySelector('#system details').open=true;
+    return getComputedStyle(document.querySelector('#system details p strong')).display;
+  })()`);
+  if(copyStyle!=='inline')throw Error('Advanced model help copy lost inline emphasis');
   db.remove('all');
   if(result.text!=='Hello <b>world</b>'||result.speed!=='60'||result.cells!==112||!result.system||!result.language||db.read().rows.length)throw Error('Dashboard test failed');
   const setup=new BrowserWindow({show:false,width:860,height:590,webPreferences:{preload:path.join(__dirname,'preload.js')}});

@@ -17,6 +17,8 @@ let current = {};
 let micSignature = '';
 let vocabularySignature = '';
 let correctionsSignature = '';
+let previousEngineState = null;
+let engineStateTimer;
 
 function render(data) {
   current = data;
@@ -25,6 +27,12 @@ function render(data) {
   const badge = document.getElementById('status');
   badge.textContent = data.ready ? 'Ready' : data.state === 'error' ? 'Error' : 'Starting';
   badge.classList.toggle('error', data.state === 'error');
+  if (previousEngineState !== null && previousEngineState !== data.state) {
+    badge.classList.add('changing');
+    clearTimeout(engineStateTimer);
+    engineStateTimer = setTimeout(() => badge.classList.remove('changing'), 220);
+  }
+  previousEngineState = data.state;
   document.getElementById('device').textContent = data.device ? `Inference: ${data.device}` : '';
   document.getElementById('last-timing').textContent = data.timing
     ? `Last dictation: ${data.timing.after_release_s}s processing after release (${data.timing.audio_s}s audio${data.timing.asr_s == null ? '' : `, ${data.timing.asr_s}s speech model, ${data.timing.cleanup_s}s cleanup`}).`

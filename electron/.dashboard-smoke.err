@@ -1,2 +1,0 @@
-(electron) 'console-message' arguments are deprecated and will be removed. Please use Event<WebContentsConsoleMessageEventParams> object instead.
-[15324:1218/095227.979:ERROR:gpu\ipc\client\command_buffer_proxy_impl.cc:476] GPU state invalid after WaitForGetOffsetInRange.

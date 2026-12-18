@@ -17,10 +17,18 @@ const paths = {
 const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>';
 document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon)));
 const titles = {general:'Settings',system:'Settings',privacy:'Settings',dictionary:'Dictionary',writing:'Writing style'};
+const descriptions = {
+  general:'Choose how Yapper listens and inserts your words.',
+  system:'Control startup, the floating bar, and the local speech engine.',
+  privacy:'Decide which dictations stay on this computer.',
+  dictionary:'Keep names and technical terms accurate in your dictations.',
+  writing:'Shape how your spoken words become finished text.'
+};
 function navigate(page) {
   for (const id of ['home','insights',...Object.keys(titles)]) $(id).hidden = page !== id;
   $('preferences').hidden = !titles[page];
   $('heading').textContent = titles[page] || '';
+  $('pageDescription').textContent = descriptions[page] || '';
   document.querySelector('nav').hidden = titles[page] !== 'Settings';
   document.querySelectorAll('[data-page]').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
   $('settingsNav').classList.toggle('active',titles[page]==='Settings');

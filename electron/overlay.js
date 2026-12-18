@@ -18,7 +18,7 @@ function animateWave() {
     heights[index] += difference * 0.28;
     if (Math.abs(difference) < 0.08) heights[index] = targets[index];
     else moving = true;
-    bar.style.height = `${heights[index].toFixed(2)}px`;
+    bar.style.transform = `scaleY(${(heights[index] / 10).toFixed(3)})`;
   });
   if (moving) animationFrame = requestAnimationFrame(animateWave);
 }
@@ -27,7 +27,7 @@ function setWaveLevels(levels) {
     targets[index] = 2 + 8 * Math.max(0, Math.min(1, Number(levels[index]) || 0));
     if (reducedMotion.matches) {
       heights[index] = targets[index];
-      bar.style.height = `${heights[index]}px`;
+      bar.style.transform = `scaleY(${(heights[index] / 10).toFixed(3)})`;
     }
   });
   if (!reducedMotion.matches && !animationFrame) animationFrame = requestAnimationFrame(animateWave);

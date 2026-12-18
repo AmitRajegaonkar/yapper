@@ -17,4 +17,3 @@ document.addEventListener('mouseleave', () => window.yapper.osdMenuPointer('leav
 window.addEventListener('keydown', event => {
   if (event.key === 'Escape') window.yapper.osdMenuAction('microphone-close');
 });
-requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('ready')));

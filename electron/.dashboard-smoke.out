@@ -1,8 +1,0 @@
-
-{
-  text: 'Hello <b>world</b>',
-  speed: '60',
-  cells: 112,
-  system: true,
-  language: true
-}

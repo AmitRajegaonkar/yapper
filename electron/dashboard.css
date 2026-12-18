@@ -1,10 +1,12 @@
 ﻿*{box-sizing:border-box}
 :root{color-scheme:dark;--bg:#0b0b0b;--panel:#1c1c1c;--raised:#282828;--line:#323232;--muted:#aaa;--accent:#ff6045;--violet:#a09bff}
-body{margin:0;background:var(--bg);color:#f6f6f6;font:14px/1.5 "Segoe UI",sans-serif;display:grid;grid-template-columns:clamp(175px,18vw,222px) minmax(0,1fr);gap:22px;padding:22px}
+body{margin:0;background:var(--bg);color:#f6f6f6;font:14px/1.5 "Segoe UI",sans-serif;display:grid;grid-template-columns:clamp(175px,18vw,222px) minmax(0,1fr);gap:22px;padding:22px;opacity:1;transform:none;transition:opacity 180ms cubic-bezier(.23,1,.32,1),transform 180ms cubic-bezier(.23,1,.32,1)}
+@starting-style{body{opacity:0;transform:translateY(6px)}}
+@media(prefers-reduced-motion:reduce){body{transition-duration:80ms;transform:none}@starting-style{body{opacity:0;transform:none}}}
 aside,.panel,.card,.metric,dialog{background:var(--panel);border-radius:20px;padding:22px}
 aside{position:sticky;top:22px;height:calc(100vh - 44px);display:flex;flex-direction:column;padding:16px;gap:7px}
-strong,button,label,footer,header,.row,nav,.actions,.legend,form{display:flex;align-items:center;gap:10px}
-strong{font-size:19px;letter-spacing:-.5px;margin:4px 8px 22px}
+aside>strong,button,label,footer,header,.row,nav,.actions,.legend,form{display:flex;align-items:center;gap:10px}
+aside>strong{font-size:19px;letter-spacing:-.5px;margin:4px 8px 22px}
 b,.avatar{display:grid;place-items:center;background:var(--accent);color:white;border-radius:9px;width:32px;height:32px}
 svg{width:18px;height:18px;flex:none}
 b svg{width:23px;height:23px}
@@ -12,7 +14,7 @@ b svg{width:23px;height:23px}
 button,input,select,textarea{font:inherit;color:inherit;border:0;border-radius:9px;background:var(--raised);padding:10px 14px;min-width:0}
 button,select,input[type=checkbox]{cursor:pointer}
 button{font-weight:500;justify-content:center}
-button{transition:background-color 120ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1)}
+button{transition:background-color 120ms cubic-bezier(.23,1,.32,1)}
 button:hover{background:#383838}
 @media (hover:hover) and (pointer:fine){.actions button:active:not(:disabled),.card button:active:not(:disabled),dialog button:active:not(:disabled){transform:scale(.98)}}
 button:disabled{opacity:.55;cursor:default}
@@ -21,6 +23,9 @@ aside button,nav button,.actions button{background:none;justify-content:flex-sta
 button.active{color:var(--accent);background:var(--raised)}
 footer{border-top:1px solid var(--line);padding:18px 4px 4px;flex-wrap:wrap}
 .badge{color:var(--violet);background:#282738;padding:4px 8px;font-size:12px;border-radius:6px}
+.badge{transition:opacity 180ms ease-out}
+.badge.changing{opacity:.62}
+@media(prefers-reduced-motion:reduce){.badge{transition-duration:80ms}}
 .error,#error,.danger,#clear{color:#ff907e}
 main{min-width:0}
 header{gap:12px;position:relative}
@@ -64,12 +69,25 @@ i{display:block;background:#303030;border-radius:3px;aspect-ratio:1}
 #plot svg{width:100%;height:170px;margin-top:14px;overflow:visible}
 #plot .row{font-size:12px;color:#aaa}
 nav{margin-bottom:20px}
-.card{margin-bottom:16px}
+.page-description{max-width:66ch;margin:-8px 0 20px;color:var(--muted);font-size:13px}
+.settings-tabs{display:inline-flex;gap:4px;background:var(--panel);padding:5px;border-radius:12px;margin-bottom:18px}
+.settings-tabs button{min-height:36px;padding:8px 14px;border-radius:8px}
+.card{margin-bottom:16px;min-width:0}
+#general,#system,#dictionary,#writing{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+#general>.card,#system>.card,#dictionary>.card,#writing>.card{margin-bottom:0}
+#general>.card:first-child,#system>.card:last-child{grid-column:1/-1}
+#dictionary>.card{display:flex;flex-direction:column;min-height:330px}
+#dictionary textarea{flex:1;min-height:180px;line-height:1.55}
+#dictionary .card button{align-self:flex-start}
+#writing{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}
+#writing>.card:first-child{align-items:flex-start}
+.card .primary{background:var(--accent);color:#171717;font-weight:650}
+.card .primary:hover{background:#ff816b}
 .card summary{cursor:pointer;font-weight:600}
 .card summary+h2{margin-top:20px}
 .card label{padding:17px 0;border-bottom:1px solid var(--line)}
 .card label:last-child{border:0;padding-bottom:0}
-.card select,textarea,.preview{margin-top:12px;width:100%;background:#121212;border:1px solid #383838}
+.card select,.card input:not([type=checkbox]),textarea,.preview{margin-top:12px;width:100%;background:#121212;border:1px solid #383838}
 textarea,.preview{padding:12px;border-radius:10px;min-height:90px;resize:vertical}
 .preview{white-space:pre-wrap}
 .card button{margin-top:12px}
@@ -77,12 +95,18 @@ input[type=checkbox]{appearance:none;flex:none;width:42px;height:24px;border-rad
 input[type=checkbox]:before{content:'';display:block;border-radius:50%;background:white;width:18px;height:18px}
 input:checked{background:var(--accent)}
 input:checked:before{transform:translateX(18px)}
-dialog{border:1px solid var(--line);max-width:390px}
-dialog::backdrop{background:#000a}
+dialog{border:1px solid var(--line);max-width:390px;opacity:1;transform:scale(1);transition:opacity 200ms cubic-bezier(.23,1,.32,1),transform 200ms cubic-bezier(.23,1,.32,1)}
+@starting-style{dialog[open]{opacity:0;transform:scale(.97)}}
+dialog::backdrop{background:#000a;transition:background-color 200ms ease-out}
+@starting-style{dialog[open]::backdrop{background-color:transparent}}
+.card details>summary{display:flex;align-items:center;gap:9px;list-style:none}
+.card details>summary::-webkit-details-marker{display:none}
+.card details>summary::before{content:'›';display:inline-block;color:var(--muted);font:600 20px/1 'Segoe UI',sans-serif;transform:rotate(0deg);transition:transform 180ms cubic-bezier(.23,1,.32,1),color 180ms ease-out}
+.card details[open]>summary::before{transform:rotate(90deg);color:var(--accent)}
 form{justify-content:end;margin-top:20px}
 #notice:not(:empty){position:fixed;bottom:25px;left:50%;background:#383838;padding:12px 22px;border-radius:12px;z-index:2}
 [hidden]{display:none!important}
-@media (prefers-reduced-motion:reduce){button{transition:none}}
+@media (prefers-reduced-motion:reduce){button{transition:none}dialog{transition-duration:80ms;transform:none}dialog::backdrop{transition-duration:80ms}.card details>summary::before{transition-duration:80ms}}
 @media(max-width:1000px){
   body{gap:14px;padding:14px}
   h1{margin:18px 0 12px}
@@ -91,6 +115,9 @@ form{justify-content:end;margin-top:20px}
   .metric div{margin:4px 0 1px}
   .metric small{font-size:11px}
   .charts{grid-template-columns:1fr}
+  #general,#system,#dictionary,#writing{grid-template-columns:1fr}
+  #general>.card:first-child,#system>.card:last-child{grid-column:auto}
+  #dictionary>.card{min-height:0}
   #heat{max-width:380px}
 }
 

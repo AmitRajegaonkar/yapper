@@ -32,4 +32,3 @@ document.addEventListener('mouseleave', () => window.yapper.osdMenuPointer('leav
 window.addEventListener('keydown', event => {
   if (event.key === 'Escape') window.yapper.osdMenuAction('dismiss');
 });
-requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('ready')));
