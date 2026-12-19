@@ -1,0 +1,3 @@
+Hold Left Ctrl, say “Kal lunch ke baad milte hain,” and release to put the words right where you’re typing. Yapper is free, open-source voice dictation for Windows that works offline after setup, in English and Hinglish.
+
+https://github.com/AmitRajegaonkar/yapper

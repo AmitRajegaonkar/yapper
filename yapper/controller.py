@@ -13,8 +13,8 @@ import numpy as np
 from PySide6.QtCore import QObject, QMimeData, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 
-from .paste import foreground_window, send_ctrl_v
-from .cleanup import Cleanup, format_spoken_list
+from .paste import foreground_window, focused_control, send_ctrl_v
+from .cleanup import Cleanup, StreamingCleanup
 from .recorder import Recorder
 
 
@@ -30,7 +30,7 @@ class Controller(QObject):
         super().__init__()
         self.cfg = config
         self.asr = asr
-        self.cleanup = Cleanup()
+        self.cleanup = Cleanup(config.cleanup_device, config.cpu_threads)
         self.recorder = Recorder(config.sample_rate, input_device=config.input_device)
         self.ready = False
         self.model_ready = False
@@ -40,10 +40,21 @@ class Controller(QObject):
         self._live_stream = None
         self._released_at = None
         self._target_window = None
+        self._target_control = None
+        self._last_click = 0.0
+        self._mouse_listener = None
+        if sys.platform == "win32":
+            from pynput import mouse
+            self._mouse_listener = mouse.Listener(on_click=self._on_mouse_click)
+            self._mouse_listener.start()
         self._clipboard_generation = 0
         self._mic_lock = threading.RLock()
         self.sig_paste.connect(self._do_paste)
         threading.Thread(target=self._process, daemon=True).start()
+
+    def _on_mouse_click(self, x, y, button, pressed):
+        if pressed:
+            self._last_click = time.monotonic()
 
     def load_models(self) -> None:
         def _run():
@@ -65,7 +76,7 @@ class Controller(QObject):
             self.ready = True
             self.last_error = ""
             self.sig_ready.emit(True)
-            if self.cfg.cleanup_enabled:
+            if self.cfg.use_cleanup:
                 self.prewarm_cleanup()
         threading.Thread(target=_run, daemon=True).start()
 
@@ -80,13 +91,26 @@ class Controller(QObject):
                 return
             try:
                 self._target_window = foreground_window()
+                self._target_control = focused_control()
+                self._target_click_time = time.monotonic()
                 if self.cfg.model in ("moonshine", "local-moonshine"):
-                    self._live_stream = self.asr.begin_stream(self.cleanup if self.cfg.cleanup_enabled else None)
+                    normalizer = None
+                    if self.cfg.use_cleanup:
+                        normalizer = StreamingCleanup(self.cleanup, self.cfg.cleanup_tone,
+                                                      self.cfg.cleanup_structure, self.cfg.cleanup_context)
+                    try:
+                        self._live_stream = self.asr.begin_stream(normalizer)
+                    except Exception:
+                        if normalizer is not None:
+                            normalizer.cancel()
+                        raise
                     self.recorder.on_block = self._live_stream.feed
                 self.recorder.start()
             except Exception as e:
                 self.last_error = str(e)
                 if self._live_stream is not None:
+                    if self._live_stream.normalizer is not None:
+                        self._live_stream.normalizer.cancel()
                     self._live_stream.finish()
                     self._live_stream = None
                 self.recorder.on_block = None
@@ -112,6 +136,8 @@ class Controller(QObject):
             if self.recorder.recording:
                 self.recorder.stop()
             if self._live_stream is not None:
+                if self._live_stream.normalizer is not None:
+                    self._live_stream.normalizer.cancel()
                 self._live_stream.finish()
                 self._live_stream = None
         self.sig_state.emit("idle")
@@ -122,16 +148,20 @@ class Controller(QObject):
                 return
             audio = self.recorder.stop()
             live_stream, self._live_stream = self._live_stream, None
+            target = (self._target_window, self._target_control, self._target_click_time)
+            released_at = self._released_at
             if live_stream is not None:
                 live_stream.finish()
         too_short = audio.size < self.cfg.min_seconds * self.cfg.sample_rate
         silent = audio.size == 0 or float(np.abs(audio).max()) < self.cfg.silence_peak
         if too_short or silent:
+            if live_stream is not None and live_stream.normalizer is not None:
+                live_stream.normalizer.cancel()
             if session == self._session:
                 self.sig_state.emit("idle")
             return
         self.sig_state.emit("processing")
-        self._clips.put((audio, session, live_stream, self._released_at, self._target_window))
+        self._clips.put((audio, session, live_stream, released_at, target))
 
     def switch_microphone(self, selection: dict | None) -> bool:
         with self._mic_lock:
@@ -142,6 +172,8 @@ class Controller(QObject):
             self._session += 1
             self.recorder.close()
             if self._live_stream is not None:
+                if self._live_stream.normalizer is not None:
+                    self._live_stream.normalizer.cancel()
                 self._live_stream.finish()
                 self._live_stream = None
             self.recorder.input_device = selection
@@ -170,28 +202,40 @@ class Controller(QObject):
     def _process(self) -> None:
         while True:
             audio, session, live_stream, released_at, target_window = self._clips.get()
+            normalizer = live_stream.normalizer if live_stream is not None else None
             try:
-                used_live = False
                 if live_stream is not None:
                     try:
                         text = live_stream.result()
-                        used_live = True
                     except Exception as e:
                         print(f"[yapper] streaming failed; retrying completed clip: {e}", flush=True)
                         text = self.asr.transcribe(audio)
                 else:
                     text = self.asr.transcribe(audio)
-                if text and self.cfg.cleanup_enabled and not (used_live and live_stream.applied_cleanup):
+                from .asr import correct_words, correct_spelling
+                text = correct_spelling(text, self.cfg.spelling)
+                cleanup_seconds = 0.0
+                cleanup_wait = 0.0
+                if normalizer is not None:
+                    if self.cfg.use_cleanup:
+                        started = time.perf_counter()
+                        text = normalizer.finish(text)
+                        cleanup_wait = time.perf_counter() - started
+                        cleanup_seconds = normalizer.seconds
+                    else:
+                        normalizer.cancel()
+                elif text and self.cfg.use_cleanup:
+                    started = time.perf_counter()
                     try:
-                        text = self.cleanup.apply(text, self.cfg.cleanup_tone)
-                        from .asr import correct_words
-                        text = correct_words(text, self.cfg.corrections)
+                        text = self.cleanup.normalize(text, self.cfg.cleanup_tone,
+                                                  structure=self.cfg.cleanup_structure, context=self.cfg.cleanup_context)
                     except Exception as e:
                         print(f"[yapper] cleanup failed; using raw transcript: {e}", flush=True)
+                    cleanup_seconds = time.perf_counter() - started
+                    cleanup_wait = cleanup_seconds
                 if text:
-                    text = format_spoken_list(text)
-                    from .asr import correct_words
-                    text = correct_words(text, self.cfg.spelling)
+                    text = correct_spelling(text, self.cfg.spelling)
+                    text = correct_words(text, self.cfg.corrections)
                     self.sig_paste.emit(text.rstrip() + " " if self.cfg.trailing_space else text,
                                         target_window, session, audio.size / self.cfg.sample_rate)
                 if released_at is not None:
@@ -199,23 +243,32 @@ class Controller(QObject):
                     metrics = {"audio_s": round(audio.size / self.cfg.sample_rate, 2),
                                "after_release_s": round(elapsed, 2),
                                "asr_s": round(live_stream.asr_seconds, 2) if live_stream else None,
-                               "cleanup_s": round(live_stream.cleanup_seconds, 2) if live_stream else None,
+                               "asr_audio_s": round(live_stream.decoded_audio_seconds, 2) if live_stream else None,
+                               "vad_silence_s": round(live_stream.vad_silence_seconds, 2) if live_stream and live_stream.vad_silence_seconds is not None else None,
+                               "cleanup_s": round(cleanup_seconds, 2),
+                               "cleanup_wait_s": round(cleanup_wait, 2),
                                "segments": live_stream.segments if live_stream else None}
                     self.sig_timing.emit(metrics)
-                    stream_info = (f", segments={live_stream.segments}, ASR={live_stream.asr_seconds:.2f}s, "
-                                   f"cleanup={live_stream.cleanup_seconds:.2f}s, wait={live_stream.wait_seconds:.2f}s") \
+                    stream_info = (f", segments={live_stream.segments}, ASR audio={live_stream.decoded_audio_seconds:.2f}s, ASR={live_stream.asr_seconds:.2f}s, "
+                                   f"cleanup={cleanup_seconds:.2f}s, cleanup wait={cleanup_wait:.2f}s, ASR wait={live_stream.wait_seconds:.2f}s"
+                                   + (f", VAD silence={live_stream.vad_silence_seconds:.2f}s" if live_stream.vad_silence_seconds is not None else ", VAD silence=unavailable")
+                                   + (", cleanup bypassed" if normalizer is not None and normalizer.bypassed else "")) \
                                   if live_stream is not None else ""
                     print(f"[yapper] dictation {audio.size / self.cfg.sample_rate:.1f}s audio, "
                           f"{elapsed:.2f}s after release{stream_info}", flush=True)
                 if session == self._session and not text:
                     self.sig_state.emit("idle")
             except Exception as e:
+                if normalizer is not None:
+                    normalizer.cancel()
                 self.last_error = str(e)
                 print(f"[yapper] transcription error: {e}")
                 if session == self._session:
                     self.sig_state.emit("error")
 
     def prewarm_cleanup(self) -> None:
+        if not self.cfg.use_cleanup:
+            return
         def _run():
             try:
                 self.cleanup.prepare()
@@ -226,7 +279,13 @@ class Controller(QObject):
                 self.sig_cleanup_ready.emit(False, str(e))
         threading.Thread(target=_run, daemon=True).start()
 
-    def _do_paste(self, text: str, target_window: int | None, session: int, seconds: float) -> None:
+    def _do_paste(self, text: str, target, session: int, seconds: float) -> None:
+        target_window, target_control, click_time = target
+
+        def focus_unchanged():
+            current = focused_control()
+            return self._last_click <= click_time and (not target_control or not current or current == target_control)
+
         clip = QGuiApplication.clipboard()
         self._clipboard_generation += 1
         clipboard_generation = self._clipboard_generation
@@ -245,11 +304,11 @@ class Controller(QObject):
             pasted = send_ctrl_v(hotkey=self.cfg.hotkey)
         elif target_window is None:
             reason = "No target window was selected"
-        elif foreground_window() != target_window:
+        elif foreground_window() != target_window or not focus_unchanged():
             reason = "Focus changed while Yapper was processing"
         else:
             try:
-                pasted = send_ctrl_v(target_window, hotkey=self.cfg.hotkey)
+                pasted = send_ctrl_v(target_window, hotkey=self.cfg.hotkey, focus_check=focus_unchanged)
                 if not pasted:
                     reason = "Focus changed before insertion"
             except Exception as exc:

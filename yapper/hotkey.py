@@ -39,6 +39,8 @@ def validate_shortcuts(value):
         for spec in bindings:
             if not isinstance(spec, str):
                 raise ValueError("Invalid shortcut")
+            if group == "enter" and spec == "mouse_middle":
+                raise ValueError("Middle Click is reserved for its normal mouse action. Choose another Enter shortcut.")
             if spec == _DOUBLE_CTRL and group == "toggle":
                 if spec in result[group]:
                     raise ValueError("This shortcut is already assigned")
@@ -62,14 +64,15 @@ def validate_shortcuts(value):
 def shortcuts_from_config(cfg):
     try:
         bindings = cfg.shortcuts if cfg.shortcuts is not None else {
-            "hold": [cfg.hotkey], "toggle": [] if cfg.handsfree_hotkey == "none" else [cfg.handsfree_hotkey], "enter": ["mouse_middle"]}
+            "hold": [cfg.hotkey], "toggle": [] if cfg.handsfree_hotkey == "none" else [cfg.handsfree_hotkey], "enter": []}
         bindings = {group: list(bindings[group]) for group in _GROUPS}
+        bindings['enter'] = [spec for spec in bindings['enter'] if spec != 'mouse_middle']
         bindings['toggle'] = list(dict.fromkeys(
             _DOUBLE_CTRL if spec == 'double_ctrl_win' or frozenset(spec.split('+')) == {'ctrl_l', 'cmd'} else spec
             for spec in bindings['toggle']))
         return validate_shortcuts(bindings)
     except (ValueError, TypeError, KeyError, AttributeError):
-        return {"hold": ["ctrl_l"], "toggle": [_DOUBLE_CTRL], "enter": ["mouse_middle"]}
+        return {"hold": ["ctrl_l"], "toggle": [_DOUBLE_CTRL], "enter": []}
 
 
 def key_name(key):
@@ -195,7 +198,25 @@ class HotkeyListener:
         timer.daemon = True
         timer.start()
 
-    def _mouse_binding(self, name, pressed):
+    @staticmethod
+    def _send_mouse_enter_if_editing(x, y):
+        """Preserve middle-click navigation unless the pointer is in an editable field."""
+        from .paste import foreground_window
+        target = foreground_window()
+
+        def send():
+            from .paste import editable_at_point
+            if target and foreground_window() == target and editable_at_point(x, y):
+                if foreground_window() == target:
+                    controller = keyboard.Controller()
+                    controller.press(keyboard.Key.enter)
+                    controller.release(keyboard.Key.enter)
+
+        timer = threading.Timer(.03, send)
+        timer.daemon = True
+        timer.start()
+
+    def _mouse_binding(self, name, pressed, point=None):
         with self._lock:
             if pressed:
                 self._ctrl_down_at = self._ctrl_tap_at = None
@@ -216,22 +237,29 @@ class HotkeyListener:
                 elif action == "toggle":
                     self._action(action, frozenset({name}))
                 elif action == "enter" and not self._toggled and self._active_hold is None:
-                    self._send_enter()
+                    if sys.platform == "win32" and point is not None:
+                        self._send_mouse_enter_if_editing(*point)
+                    elif sys.platform != "win32":
+                        self._send_enter()
             return True
 
     def _mouse_click(self, x, y, button, pressed):
         self._mouse_binding("mouse_" + button.name, pressed)
 
     def _mouse_filter(self, msg, data):
+        if data.flags & 0x01:
+            return True
         if msg in (0x0207, 0x0208):
             name, pressed = "mouse_middle", msg == 0x0207
+            if self._match(frozenset({name})) == 'enter':
+                return True
         elif msg in (0x020B, 0x020C):
             name = "mouse_x1" if (data.mouseData >> 16) == 1 else "mouse_x2"
             pressed = msg == 0x020B
         else:
             return True
         action = self._match(frozenset({name}))
-        if self._mouse_binding(name, pressed) and action != 'enter':
+        if self._mouse_binding(name, pressed, (data.pt.x, data.pt.y)) and action != 'enter':
             self._mouse_listener.suppress_event()
         return True
 

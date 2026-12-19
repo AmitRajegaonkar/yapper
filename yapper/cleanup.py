@@ -1,4 +1,4 @@
-"""Optional local dictation cleanup with Spokenly Cleanup 1 and llama.cpp."""
+"""English text normalization using S1-mini by Superwhisper via llama.cpp."""
 from __future__ import annotations
 
 import json
@@ -15,91 +15,52 @@ from pathlib import Path
 
 from .models import CACHE
 
-MODEL = CACHE / "cleanup-1-q8_0.gguf"
-MODEL_URL = "https://huggingface.co/spokenly/cleanup-1-gguf/resolve/main/cleanup-1-q8_0.gguf"
+MODEL_NAME = "s1-mini-q4_k_m.gguf"
+MODEL = CACHE / MODEL_NAME
+LOCAL_MODEL = Path(__file__).resolve().parent.parent / "models" / MODEL_NAME
+MODEL_URL = "https://huggingface.co/superwhisper/s1-mini-GGUF/resolve/main/" + MODEL_NAME
+SYSTEM_PROMPT = "You are a text normalizer for speech-to-text transcripts. The input begins with a control line specifying the styling, structure, and context settings; clean the transcript to match those settings and output only the cleaned text."
+STYLINGS = ("casual", "semi-casual", "semi-formal", "formal")
+STRUCTURES = ("prose", "lists")
+CONTEXTS = ("general", "email")
+MODEL_BYTES = 484219808
 RUNTIME = Path(__file__).resolve().parent.parent / ".venv" / "llama"
 RUNTIME_URL = "https://github.com/ggml-org/llama.cpp/releases/download/b13418/llama-b13418-bin-win-cpu-x64.zip"
+VULKAN_URL = RUNTIME_URL.replace("win-cpu", "win-vulkan")
+VULKAN_RUNTIME = RUNTIME.with_name("llama-vulkan")
+DEFAULT_CONTEXT = 4096
+LONG_CONTEXT = 8192
 
-_LIST_NUMBERS = {word: value for value, word in enumerate(
-    ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine"), 1)}
-_LIST_NUMBERS.update({"first": 1, "second": 2, "third": 3, "fourth": 4,
-                      "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9})
-_LIST_MARKER = re.compile(
-    r"(?P<boundary>^|(?<=[.!?;,])\s+)"
-    r"(?P<number>[1-9]|one|two|three|four|five|six|seven|eight|nine|"
-    r"first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)"
-    r"(?:[.):,]|\s*[-–])?\s+(?=\w)", re.IGNORECASE)
-_LOOSE_LIST_MARKER = re.compile(
-    r"(?<!\S)(?P<number>[1-9]|one|two|three|four|five|six|seven|eight|nine|"
-    r"first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)\s+(?=\w)", re.IGNORECASE)
-def format_spoken_list(text: str) -> str:
-    """Lay out clear numbered sequences or short, parallel list sentences."""
+_NORMALIZATION_CUES = re.compile(
+    r"\b(?:um+|uh+|erm|hmm|like|actually|basically|sorry|wait|correction|rather|instead|"
+    r"gonna|wanna|gotta|kinda|sorta|ain't|first|second|third|next|finally|"
+    r"items|steps|things|and|or|also|then|plus|including|"
+    r"zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+    r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|"
+    r"forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|"
+    r"dollars?|rupees?|percent|dot|at sign|am|pm|o'clock)\b", re.I
+)
+
+
+def already_clean(text: str, tone: str, *, structure: str, context: str) -> bool:
+    """Only bypass English normalization for a small, already formatted sentence."""
+    if tone != "semi-formal" or context != "general" or structure not in STRUCTURES:
+        return False
     text = text.strip()
-    if not text:
-        return text
-    items = []
-    for matches, minimum in ((list(_LIST_MARKER.finditer(text)), 2),
-                             (list(_LOOSE_LIST_MARKER.finditer(text)), 3)):
-        if items or len(matches) < minimum or matches[0].start() != 0:
-            continue
-        numbers = [int(m.group("number")) if m.group("number").isdigit()
-                   else _LIST_NUMBERS[m.group("number").lower()] for m in matches]
-        if numbers == list(range(1, len(numbers) + 1)):
-            items = [text[m.end():matches[i + 1].start() if i + 1 < len(matches) else len(text)].strip()
-                     for i, m in enumerate(matches)]
-            if any(not item or len(item.split()) < 2 for item in items):
-                items = []
-    if not items:
-        # Streaming ASR and cleanup often produce commas, or no punctuation at all.
-        # Repeated opening phrases are a strong list signal in either case.
-        opening = re.findall(r"\b[\w']+\b", text[:80])[:3]
-        for width in (3, 2):
-            if len(opening) < width:
-                continue
-            phrase = r"\b" + r"\s+".join(map(re.escape, opening[:width])) + r"\b"
-            starts = list(re.finditer(phrase, text, re.IGNORECASE))
-            if 3 <= len(starts) <= 9 and starts[0].start() == 0:
-                possible = [text[match.start():starts[i + 1].start() if i + 1 < len(starts) else len(text)]
-                            for i, match in enumerate(starts)]
-                if all(width + 1 <= len(re.findall(r"\b[\w']+\b", item)) <= 20 for item in possible):
-                    items = [re.sub(r"(?:[,;]?\s+)(?:and|also|then)\b\s*$", "", item.strip(), flags=re.IGNORECASE)
-                             .rstrip(" ,;") for item in possible]
-                    items = [item if item.endswith((".", "!", "?")) else item + "." for item in items]
-                    break
-        if not items:
-            sentences = re.split(r"(?<=[.!?])\s+|\n+", text)
-            words = [re.findall(r"\b[\w']+\b", sentence) for sentence in sentences]
-            if (3 <= len(sentences) <= 9 and all(2 <= len(part) <= 12 for part in words)
-                    and words[0][0].lower() not in {"i", "we", "you", "he", "she", "they", "it", "the", "a"}
-                    and all(part[0].lower() == words[0][0].lower() for part in words[1:])):
-                items = sentences
-    if not items:
-        return format_compact_list(text)
-    return "\n".join(f"{i}. {item}" for i, item in enumerate(items, 1))
-
-
-def format_compact_list(text: str) -> str:
-    """Format a short comma-and list without depending on its topic or opening words."""
-    body = text.rstrip(" .!?")
-    if ("," not in body or re.search(r"[.!?;\n]", body) or
-            not re.search(r"(?:,\s*|\s+)(?:and|or)\s+\S", body, re.IGNORECASE)):
-        return text
-    parts = [part.strip() for part in re.split(r",\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+",
-                                               body, flags=re.IGNORECASE)]
-    sizes = [len(part.split()) for part in parts]
-    if not 3 <= len(parts) <= 9 or not 1 <= sizes[0] <= 20 or any(not 1 <= n <= 6 for n in sizes[1:]):
-        return text
-    intro = ""
-    if len(parts) >= 4 and sizes[0] <= 2 and any(n > 1 for n in sizes[1:]):
-        intro, parts = parts[0], parts[1:]
-    elif len(set(sizes[1:])) == 1 and sizes[0] > sizes[1] + 1:
-        tokens = list(re.finditer(r"\S+", parts[0]))
-        split = tokens[-sizes[1]].start()
-        candidate = parts[0][:split].rstrip()
-        if candidate and candidate.split()[-1].lower() not in {"a", "an", "the", "some"}:
-            intro, parts[0] = candidate, parts[0][split:]
-    heading = intro.rstrip(":") + ":\n" if intro else ""
-    return heading + "\n".join(f"{i}. {part}" for i, part in enumerate(parts, 1))
+    words = text.split()
+    if not 3 <= len(words) <= 12 or not re.fullmatch(r"[A-Z][A-Za-z]*(?:[ '-][A-Za-z]+)*[.!?]", text):
+        return False
+    if _NORMALIZATION_CUES.search(text) or re.search(r"\b(\w+)\s+\1\b", text, re.I):
+        return False
+    if structure == "lists" and re.search(
+        r"\b(?:list|buy|bought|need|want|have|get|got|bring|pack|include|order|"
+        r"discuss|discussed|use|used|like|prefer|choose|add|take|collect|pick)\b", text, re.I
+    ):
+        return False
+    if re.search(r"\bi\b|\b(?:im|ive|ill|dont|doesnt|didnt|cant|couldnt|wont|wouldnt|shouldnt|isnt|arent|wasnt|werent|havent|hasnt|youre|theyre|weve|thats|theres|its)\b", text):
+        return False
+    # Require a familiar sentence opening; fragments and unusual phrasing go to the model.
+    return bool(re.match(r"(?:I|We|You|He|She|They|It|This|That|The|Please|Can|Could|Would|Will|Do|Does|Did)\b", text))
 
 
 def _download(url: str, path: Path, minimum_size: int) -> None:
@@ -119,85 +80,119 @@ def _download(url: str, path: Path, minimum_size: int) -> None:
         temp.unlink(missing_ok=True)
 
 
-def format_tone(text: str, tone: str) -> str:
-    """Make the documented tone's visible formatting reliable after cleanup."""
-    if tone == "auto" or not text.strip():
-        return text
-    result = text.strip()
-    if tone in ("casual", "very casual") and result.endswith(".") and not result.endswith("..."):
-        result = result[:-1]
-    if tone == "very casual":
-        for index, char in enumerate(result):
-            if char.isalpha():
-                if index + 1 < len(result) and (result[index + 1].islower() or
-                                                 (char == "I" and result[index + 1].isspace())):
-                    result = result[:index] + char.lower() + result[index + 1:]
-                break
-    elif tone == "formal":
-        for index, char in enumerate(result):
-            if char.isalpha():
-                result = result[:index] + char.upper() + result[index + 1:]
-                break
-        if len(result.split()) >= 3 and result[-1].isalnum():
-            result += "."
-    return result
-
-
 class Cleanup:
-    def __init__(self):
+    def __init__(self, device: str = "cpu", cpu_threads: int = 0):
         self._lock = threading.RLock()
+        self._request_lock = threading.Lock()
         self._process: subprocess.Popen | None = None
         self._port: int | None = None
+        self._prefer_gpu = device != "cpu"
+        self._gpu_failed = False
+        self._cpu_threads = cpu_threads or max(1, min(6, (os.cpu_count() or 4) // 2))
+        self._context_size = DEFAULT_CONTEXT
+        self.backend = ""
 
-    def prepare(self) -> None:
+    def prepare(self, context_size: int = DEFAULT_CONTEXT) -> None:
         with self._lock:
             if self._process is not None and self._process.poll() is None:
-                return
+                if self._context_size >= context_size:
+                    return
+                self.close()
             if sys.platform != "win32":
                 raise RuntimeError("automatic cleanup runtime setup currently supports Windows")
-            binary = RUNTIME / "llama-server.exe"
-            if not binary.is_file():
-                archive = RUNTIME.parent / "llama-win-cpu.zip"
-                _download(RUNTIME_URL, archive, 20_000_000)
-                RUNTIME.mkdir(parents=True, exist_ok=True)
-                with zipfile.ZipFile(archive) as z:
-                    z.extractall(RUNTIME)
-            _download(MODEL_URL, MODEL, 639_000_000)
-            with socket.socket() as listener:
-                listener.bind(("127.0.0.1", 0))
-                port = listener.getsockname()[1]
-            flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-            self._process = subprocess.Popen(
-                [str(binary), "-m", str(MODEL), "--host", "127.0.0.1", "--port", str(port),
-                 "-t", "4", "-c", "2048", "--no-webui"],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
-            self._port = port
-            deadline = time.monotonic() + 30
-            while time.monotonic() < deadline:
-                if self._process.poll() is not None:
-                    raise RuntimeError("cleanup server exited during startup")
+            model = LOCAL_MODEL if LOCAL_MODEL.is_file() else MODEL
+            if model == MODEL:
+                _download(MODEL_URL, MODEL, MODEL_BYTES)
+                license_dir = CACHE / "s1-mini-license"
+                for filename in ("LICENSE", "NOTICE"):
+                    _download(MODEL_URL.rsplit("/", 1)[0] + "/" + filename, license_dir / filename, 1)
+            if model.stat().st_size != MODEL_BYTES:
+                raise RuntimeError("S1-mini model file has an unexpected size")
+            if self._prefer_gpu and not self._gpu_failed:
                 try:
-                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1) as response:
-                        if response.status == 200:
-                            return
-                except Exception:
-                    time.sleep(0.2)
-            self.close()
-            raise TimeoutError("cleanup server did not become ready")
+                    self._start(model, context_size, gpu=True)
+                    return
+                except Exception as exc:
+                    self.close()
+                    self._gpu_failed = True
+                    print(f"[yapper] S1-mini Vulkan unavailable; using CPU: {exc}", flush=True)
+            self._start(model, context_size, gpu=False)
 
-    def apply(self, text: str, tone: str = "auto", before: str = "") -> str:
+    def _start(self, model: Path, context_size: int, *, gpu: bool) -> None:
+        runtime = VULKAN_RUNTIME if gpu else RUNTIME
+        binary = runtime / "llama-server.exe"
+        if not binary.is_file():
+            archive = runtime.parent / ("llama-win-vulkan.zip" if gpu else "llama-win-cpu.zip")
+            _download(VULKAN_URL if gpu else RUNTIME_URL, archive, 20_000_000)
+            runtime.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(archive) as z:
+                z.extractall(runtime)
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        threads = min(4, self._cpu_threads) if gpu else self._cpu_threads
+        accelerator = ["--device", "Vulkan0", "--n-gpu-layers", "99"] if gpu else ["--n-gpu-layers", "0"]
+        self._process = subprocess.Popen(
+            [str(binary), "-m", str(model), "--host", "127.0.0.1", "--port", str(port),
+             "-t", str(threads), "-c", str(context_size), "--parallel", "1",
+             "--no-webui", "--temp", "0", *accelerator],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+        self._port = port
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if self._process.poll() is not None:
+                raise RuntimeError("cleanup server exited during startup")
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1) as response:
+                    if response.status == 200:
+                        self._context_size = context_size
+                        self.backend = "Vulkan" if gpu else "CPU"
+                        print(f"[yapper] S1-mini backend={self.backend}, threads={threads}, context={context_size}", flush=True)
+                        return
+            except Exception:
+                time.sleep(0.2)
+        self.close()
+        raise TimeoutError("cleanup server did not become ready")
+
+    def apply(self, text: str, tone: str = "semi-formal", *,
+              structure: str = "lists", context: str = "general") -> str:
+        with self._request_lock:
+            return self._apply(text, tone, structure=structure, context=context)
+
+    def normalize(self, text: str, tone: str = "semi-formal", *,
+                  structure: str = "lists", context: str = "general") -> str:
+        if already_clean(text, tone, structure=structure, context=context):
+            return text.strip()
+        return self.apply(text, tone, structure=structure, context=context)
+
+    def _apply(self, text: str, tone: str, *, structure: str, context: str) -> str:
         if not text.strip():
+            return ""
+        if tone not in STYLINGS or structure not in STRUCTURES or context not in CONTEXTS:
+            raise ValueError("Invalid S1-mini formatting controls")
+        # A full transcript gives the model context for lists and email layout.
+        if len(text) > 12000:
             return text
-        self.prepare()
-        tone_line = f"tone: {tone}\n" if tone in ("formal", "casual", "very casual") else ""
-        before_line = f"before: {' '.join(before.split())[-160:]}\n" if before.strip() else ""
-        body = json.dumps({"prompt": f"{tone_line}{before_line}text: {text.strip()}\nout:", "temperature": 0,
-                           "n_predict": 256, "stop": ["[end of text]"]}).encode("utf-8")
+        user = f"[Styling: {tone}] [Structure: {structure}] [Context: {context}]\n{text.strip()}"
+        prompt = (f"<|im_start|>system\n{SYSTEM_PROMPT}<|im_end|>\n"
+                  f"<|im_start|>user\n{user}<|im_end|>\n"
+                  "<|im_start|>assistant\n<think>\n\n</think>\n\n")
+        max_output = min(4096, max(128, len(text.split()) * 5))
+        # UTF-8 byte length is a conservative upper bound for ordinary text tokens.
+        context = LONG_CONTEXT if len(prompt.encode("utf-8")) + max_output + 64 > DEFAULT_CONTEXT else DEFAULT_CONTEXT
+        self.prepare(context)
+        body = json.dumps({"prompt": prompt, "temperature": 0,
+                           "n_predict": max_output,
+                           "stop": ["<|im_end|>"], "cache_prompt": True}).encode("utf-8")
         request = urllib.request.Request(f"http://127.0.0.1:{self._port}/completion", body,
                                          {"Content-Type": "application/json"})
         with urllib.request.urlopen(request, timeout=30) as response:
-            cleaned = json.load(response)["content"].strip()
-        return format_tone(cleaned or text, tone)
+            result = json.load(response)
+        if result.get("truncated") or result.get("stopped_limit"):
+            return text
+        # An empty reply is valid for filler-only speech.
+        return result["content"].strip()
 
     def close(self) -> None:
         with self._lock:
@@ -209,3 +204,84 @@ class Cleanup:
                     self._process.kill()
                 self._process = None
                 self._port = None
+
+
+class StreamingCleanup:
+    """Prepare provisional text while ASR continues; publish only the final result."""
+
+    def __init__(self, cleanup: Cleanup, tone: str, structure: str, context: str):
+        self.cleanup = cleanup
+        self.settings = dict(tone=tone, structure=structure, context=context)
+        self._condition = threading.Condition()
+        self._pending = None
+        self._final = False
+        self._cancelled = False
+        self._done = threading.Event()
+        self._result = ""
+        self.seconds = 0.0
+        self.bypassed = False
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def submit(self, text: str) -> None:
+        with self._condition:
+            if not self._final and not self._cancelled:
+                self._pending = text
+                self._condition.notify()
+
+    def finish(self, text: str) -> str:
+        if already_clean(text, **self.settings):
+            self.bypassed = True
+            self.cancel()
+            return text.strip()
+        with self._condition:
+            self._pending = text
+            self._final = True
+            self._condition.notify()
+        self._done.wait()
+        return text if self._cancelled else self._result
+
+    def cancel(self) -> None:
+        with self._condition:
+            self._cancelled = True
+            self._condition.notify()
+
+    def _run(self) -> None:
+        previous_raw, previous_clean = "", ""
+        try:
+            while True:
+                with self._condition:
+                    self._condition.wait_for(lambda: self._pending is not None or self._cancelled)
+                    if self._cancelled:
+                        return
+                    raw, self._pending = self._pending, None
+                    final = self._final
+                if raw == previous_raw:
+                    cleaned = previous_clean
+                else:
+                    started = time.perf_counter()
+                    try:
+                        suffix = raw[len(previous_raw):].strip() if previous_raw and raw.startswith(previous_raw + " ") else ""
+                        previous_sentence = re.split(r"[.!?]\s+", previous_raw.rstrip())[-1]
+                        # Only reuse a completed prose prefix when the next sentence is independent.
+                        # Lists, email formatting and repairs need the complete raw transcript.
+                        independent = (
+                            suffix and previous_clean and self.settings['context'] == 'general'
+                            and previous_raw.rstrip().endswith(('.', '!', '?'))
+                            and re.match(r"(?:I|we|you|he|she|they|it|the|this|that)\s", suffix, re.I)
+                            and not re.search(r"\b(?:sorry|actually|rather|instead|wait|correction|first|second|third|next|finally|items|steps|things|and|or|also|then)\b|[,;:]", previous_sentence + " " + suffix, re.I)
+                        )
+                        if independent:
+                            tail = self.cleanup.normalize(suffix, **self.settings)
+                            cleaned = " ".join(part for part in (previous_clean, tail) if part)
+                        else:
+                            cleaned = self.cleanup.normalize(raw, **self.settings)
+                    except Exception as error:
+                        print(f"[yapper] cleanup failed; using raw transcript: {error}", flush=True)
+                        cleaned = raw
+                    self.seconds += time.perf_counter() - started
+                    previous_raw, previous_clean = raw, cleaned
+                if final:
+                    self._result = cleaned
+                    return
+        finally:
+            self._done.set()

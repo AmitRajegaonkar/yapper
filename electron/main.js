@@ -17,7 +17,7 @@ let tutorialHighlight = false;
 let pendingMicLabel = '';
 let history;
 let keepHistory = true;
-let sounds = false;
+let sounds = true;
 let transcriptCard;
 let lastTranscript = null;
 let cardTimer;
@@ -39,7 +39,7 @@ let barDock = 'bottom';
 let barDisplayId = null;
 let placingOverlay = false;
 let savePositionTimer;
-let status = { state: 'loading', ready: false, model: 'moonshine', language: 'english', modelPath: null, device: '', deviceSetting: 'auto', hotkey: 'ctrl_l', handsfreeHotkey: 'double_ctrl_l', shortcuts: {hold:['ctrl_l'],toggle:['double_ctrl_l'],enter:['mouse_middle']}, shortcutCapture:false, postroll: 0.4, cleanup: false, cleanupStatus: null, cleanupError: '', tone: 'auto', vocabulary: [], corrections: {}, spelling: {}, devices: [], selected: null, preview: '', previewState: 'idle', previewError: '', timing: null, error: '' };
+let status = { state: 'loading', ready: false, model: 'moonshine', language: 'english', modelPath: null, device: '', deviceSetting: 'auto', hotkey: 'ctrl_l', handsfreeHotkey: 'double_ctrl_l', shortcuts: {hold:['ctrl_l'],toggle:['double_ctrl_l'],enter:[]}, shortcutCapture:false, postroll: 0.4, cleanup: false, cleanupStatus: null, cleanupError: '', tone: 'semi-formal', structure: 'lists', context: 'general', cleanupAvailable: true, vocabulary: [], corrections: {}, spelling: {}, devices: [], selected: null, preview: '', previewState: 'idle', previewError: '', timing: null, error: '' };
 
 function send(command) {
   if (bridge && !bridge.killed && bridge.stdin.writable) {
@@ -63,6 +63,12 @@ function broadcast() {
   updateTray();
 }
 
+function playSound(name) {
+  if (sounds && overlay && !overlay.isDestroyed()) {
+    overlay.webContents.send('yapper:sound', name);
+  }
+}
+
 function handleEvent(event) {
   if (event.type === 'meter') {
     if (showBar && status.state === 'listening' && overlay && !overlay.isDestroyed()) {
@@ -71,11 +77,23 @@ function handleEvent(event) {
     return;
   }
   switch (event.type) {
+    case 'benchmark_progress': status.benchmarkProgress = event.message; break;
     case 'ready':
-      status = { ...status, ready: event.ok, model: event.model, language: ['tiny', 'base'].includes(event.model) ? 'hinglish' : 'english', modelPath: event.model_path || null, device: event.device || '', deviceSetting: event.device_setting || 'auto', hotkey: event.hotkey, handsfreeHotkey: event.handsfree_hotkey || 'none', shortcuts: event.shortcuts, shortcutCapture:false, postroll: event.postroll, cleanup: event.cleanup, tone: event.tone, vocabulary: event.vocabulary, corrections: event.corrections, spelling: event.spelling || {}, state: event.ok ? 'idle' : 'error', error: event.error || '' };
+      status = { ...status, ready: event.ok, model: event.model, language: ['tiny', 'base'].includes(event.model) ? 'hinglish' : 'english', modelPath: event.model_path || null, device: event.device || '', deviceSetting: event.device_setting || 'auto', hotkey: event.hotkey, handsfreeHotkey: event.handsfree_hotkey || 'none', shortcuts: event.shortcuts, shortcutCapture:false, postroll: event.postroll, cleanup: event.cleanup, cleanupAvailable: event.cleanup_available, tone: event.tone, structure: event.structure, context: event.context, vocabulary: event.vocabulary, corrections: event.corrections, spelling: event.spelling || {}, state: event.ok ? 'idle' : 'error', error: event.error || '' };
+      status.cleanupDevice = event.cleanup_device || 'cpu';
+      status.benchmarkProgress = '';
+      status.cleanupStatus = null;
+      status.cleanupBackend = '';
       if (event.ok) send({ command: 'microphones' });
       break;
-    case 'state': status.state = event.state; if (event.state === 'error') status.error = event.error || 'Speech engine error'; break;
+    case 'state':
+      if (status.state !== event.state) {
+        if (event.state === 'listening') playSound('start');
+        else if (status.state === 'listening' && event.state === 'processing') playSound('end');
+      }
+      status.state = event.state;
+      if (event.state === 'error') status.error = event.error || 'Speech engine error';
+      break;
     case 'microphones':
       status.devices = event.devices; status.selected = event.selected;
       if (pendingMicLabel) {
@@ -91,8 +109,9 @@ function handleEvent(event) {
       break;
     case 'microphone': status.selected = event.selected; status.error = ''; break;
     case 'cleanup': status.cleanup = event.enabled; status.error = ''; break;
-    case 'cleanup_status': status.cleanupStatus = event.ok; status.cleanupError = event.error || ''; break;
-    case 'tone': status.tone = event.tone; status.preview = ''; status.previewState = 'idle'; status.previewError = ''; status.error = ''; break;
+    case 'cleanup_status': status.cleanupStatus = event.ok; status.cleanupError = event.error || ''; status.cleanupBackend = event.backend || ''; break;
+    case 'cleanup_device_changing': restartPending = true; status.cleanupDevice = event.mode; status.ready = false; status.state = 'loading'; status.cleanupStatus = null; status.cleanupBackend = ''; status.error = ''; break;
+    case 'tone': status.tone = event.tone; status.structure = event.structure; status.context = event.context; status.preview = ''; status.previewState = 'idle'; status.previewError = ''; status.error = ''; break;
     case 'device_setting': status.deviceSetting = event.mode; status.error = ''; break;
     case 'postroll': status.postroll = event.seconds; status.error = ''; break;
     case 'device_changing': restartPending = true; status.deviceSetting = event.mode; status.ready = false; status.state = 'loading'; status.device = ''; status.timing = null; status.error = ''; break;
@@ -101,14 +120,13 @@ function handleEvent(event) {
     case 'language': status.language = event.language; status.error = ''; break;
     case 'model': status.model = event.model; status.language = ['tiny','base'].includes(event.model) ? 'hinglish' : 'english'; status.modelPath = event.model_path; status.error = ''; break;
     case 'cleanup_preview':
-      if (event.tone === status.tone) {
+      if (event.tone === status.tone && event.structure === status.structure && event.context === status.context) {
         status.preview = event.text; status.previewState = 'done'; status.previewError = ''; status.error = '';
       }
       break;
     case 'timing': status.timing = event; break;
     case 'transcript':
       lastTranscript = { text: event.text, pasted: !!event.pasted, reason: event.reason || '' };
-      if (sounds) require('electron').shell.beep();
       if (keepHistory) {
         try {
           history.add(event.text, event.seconds);
@@ -399,7 +417,7 @@ function loadUi() {
     if (typeof saved.profileName === 'string') profileName = titleCaseName(saved.profileName);
     showBar = saved.showBar !== false;
     keepHistory = saved.keepHistory !== false;
-    sounds = !!saved.sounds;
+    sounds = saved.sounds !== false;
     hideUntil = Number(saved.hideUntil) || 0;
     if (['bottom', 'left', 'right'].includes(saved.barDock)) barDock = saved.barDock;
     if (Number.isInteger(saved.barDisplayId)) barDisplayId = saved.barDisplayId;
@@ -410,7 +428,7 @@ function createOverlay() {
   overlay = new BrowserWindow({
     width: 72, height: 32, frame: false, transparent: true, resizable: false,
     focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false,
-    show: false, webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    show: false, webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false },
   });
   overlay.loadFile(path.join(__dirname, 'overlay.html'));
   overlay.webContents.on('did-finish-load', broadcast);
@@ -492,6 +510,7 @@ function showTranscriptCard() {
   }
   positionTranscriptCard();
   transcriptCard.showInactive();
+  playSound('popup');
 }
 
 function openSettings(page = 'general') {
@@ -624,13 +643,13 @@ ipcMain.handle('setup:complete', (event, choice) => {
   const allowed = ['none','mouse_middle','mouse_x1','mouse_x2','f8','f9','f10'];
   if (!shortcuts || !Array.isArray(shortcuts.hold) || shortcuts.hold.length !== 1 || shortcuts.hold[0] !== choice.hotkey ||
       !['toggle','enter'].every(group => Array.isArray(shortcuts[group]) && shortcuts[group].length <= 1 && shortcuts[group].every(key => (allowed.includes(key) && key !== 'none') || (group === 'toggle' && key === 'double_ctrl_l'))) ||
-      new Set([...shortcuts.hold,...shortcuts.toggle,...shortcuts.enter]).size !== shortcuts.hold.length + shortcuts.toggle.length + shortcuts.enter.length)
+      shortcuts.enter.includes('mouse_middle') || new Set([...shortcuts.hold,...shortcuts.toggle,...shortcuts.enter]).size !== shortcuts.hold.length + shortcuts.toggle.length + shortcuts.enter.length)
     throw Error('Choose different supported shortcuts for each action');
   const configFile = path.join(app.getPath('home'), '.yapper', 'config.json');
   fs.mkdirSync(path.dirname(configFile), { recursive: true });
   let existing = {};
   try { existing = JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch { /* First installation */ }
-  fs.writeFileSync(configFile, JSON.stringify({...existing, version: 2, model: choice.language === 'hinglish' ? 'tiny' : 'moonshine', precision: 'int8', hotkey: choice.hotkey, shortcuts}, null, 2));
+  fs.writeFileSync(configFile, JSON.stringify({...existing, version: 2, model: choice.language === 'hinglish' ? 'tiny' : 'moonshine', precision: 'int8', hotkey: choice.hotkey, shortcuts, benchmark_pending: true}, null, 2));
   pendingMicLabel = typeof choice.microphoneLabel === 'string' ? choice.microphoneLabel : '';
   profileName = titleCaseName(choice.displayName);
   saveUi();
@@ -653,9 +672,23 @@ ipcMain.handle('yapper:choose-model', async (event, model) => {
   return result.canceled ? null : result.filePaths[0];
 });
 const loginArgs = app.isPackaged ? ['--background'] : [__dirname, '--background'];
-ipcMain.handle('library', (event, action, value) => {
+ipcMain.handle('library', async (event, action, value) => {
   if (event.sender !== settings?.webContents) throw Error('Invalid window');
-  if (action === 'delete') {
+  if (action === 'export-dictionary') {
+    const selection = await dialog.showSaveDialog(settings, {title:'Export personal dictionary', defaultPath:'Yapper-dictionary.json', filters:[{name:'JSON',extensions:['json']}]});
+    if (selection.canceled) return false;
+    fs.writeFileSync(selection.filePath, JSON.stringify({version:1, vocabulary:status.vocabulary || [], spelling:status.spelling || {}}, null, 2), 'utf8');
+    return true;
+  } else if (action === 'edit') {
+    if (!history) throw Error('History unavailable');
+    history.edit(value.id, value.original, value.text);
+    if (lastTranscript?.text === value.original && history.latest() === value.text.trim()) {
+      lastTranscript = {...lastTranscript, text:value.text.trim()};
+      updateTray();
+      sendOsdMenuData();
+    }
+    return true;
+  } else if (action === 'delete') {
     history.remove(value);
     const savedText = history.latest();
     lastTranscript = savedText ? { text: savedText, pasted: false, reason: '' } : null;
@@ -701,7 +734,7 @@ ipcMain.handle('history:backup', async (event, action) => {
 ipcMain.on('yapper:copy-transcript', () => {
   if (lastTranscript) clipboard.writeText(lastTranscript.text);
   if (transcriptCard && !transcriptCard.isDestroyed()) {
-    transcriptCard.webContents.send('yapper:copied');
+    transcriptCard.hide();
   }
 });
 ipcMain.on('yapper:dismiss-transcript', () => {
@@ -709,7 +742,7 @@ ipcMain.on('yapper:dismiss-transcript', () => {
   if (transcriptCard && !transcriptCard.isDestroyed()) transcriptCard.hide();
 });
 ipcMain.on('yapper:command', (_event, command) => {
-  if (!command || !['microphones', 'microphone', 'cleanup', 'tone', 'device', 'model', 'language', 'postroll', 'cleanup_preview', 'vocabulary', 'corrections', 'spelling', 'hotkey', 'handsfree_hotkey', 'shortcuts', 'shortcut_capture'].includes(command.command)) return;
+  if (!command || !['microphones', 'microphone', 'cleanup', 'cleanup_device', 'tone', 'device', 'model', 'language', 'postroll', 'cleanup_preview', 'vocabulary', 'corrections', 'spelling', 'learn_spelling', 'hotkey', 'handsfree_hotkey', 'shortcuts', 'shortcut_capture'].includes(command.command)) return;
   if (command.command === 'cleanup_preview') {
     status.previewState = 'running';
     status.preview = '';

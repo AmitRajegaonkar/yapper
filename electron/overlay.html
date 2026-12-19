@@ -27,6 +27,15 @@
     .bar:hover:not(.listening):not(.processing) .mic-icon { opacity:.95; }
     .bar.listening .mic-icon, .bar.processing .mic-icon { opacity:0; }
     .bar.error { border-color:#ff6045; }
+    .bar.loading, .bar.loading:hover { transform:scale(1); border-color:#ff6045; }
+    body.side .bar.loading, body.side .bar.loading:hover { transform:rotate(90deg) scale(1); }
+    .loading-indicator { display:none; align-items:center; gap:4px; color:#f6f6f6; font:9px "Segoe UI",sans-serif; }
+    .loading .loading-indicator { display:flex; }
+    .bar.loading .mic-icon { opacity:0; }
+    .loading-spinner { width:9px; height:9px; box-sizing:border-box; border:1.5px solid #ff604555;
+      border-top-color:#ff6045; border-radius:50%; animation:model-loading .8s linear infinite; }
+    @keyframes model-loading { to { transform:rotate(360deg); } }
+    @media(prefers-reduced-motion:reduce){.loading-spinner{animation:none}}
     .listening, .processing { transform:scale(1); border-color:#ffffff88; }
     .wave { display:flex; align-items:center; gap:2.5px; opacity:0;
       pointer-events:none; transition:opacity 150ms ease; }
@@ -44,6 +53,7 @@
 </head>
 <body>
   <div class="bar loading" id="bar" role="status" aria-live="polite" aria-label="Starting Yapper">
+    <span class="center-layer" aria-hidden="true"><span class="loading-indicator"><span class="loading-spinner"></span>Load</span></span>
     <span class="center-layer" aria-hidden="true"><img class="mic-icon" src="icons/mic-audio-lines.svg" alt="" draggable="false"></span>
     <span class="center-layer" aria-hidden="true"><span class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></span>
   </div>

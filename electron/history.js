@@ -15,6 +15,14 @@ module.exports = function history(file) {
     latest() {
       return db.prepare('SELECT body FROM clips ORDER BY created DESC, id DESC LIMIT 1').get()?.body || null;
     },
+    edit(id, original, text) {
+      if (!Number.isSafeInteger(id) || typeof original !== 'string' || typeof text !== 'string' || !text.trim() || text.length > 100000)
+        throw Error('Invalid dictation edit');
+      const body = text.trim();
+      const result = db.prepare('UPDATE clips SET body=?, words=? WHERE id=? AND body=?')
+        .run(body, body.split(/\s+/u).length, id, original);
+      if (result.changes !== 1) throw Error('This dictation has changed. Refresh and try again.');
+    },
     read({query = '', day = '', before = null} = {}) {
       const rows = db.prepare(`SELECT * FROM clips WHERE (? IS NULL OR (created, id) < (SELECT created, id FROM clips WHERE id = ?))
         AND instr(lower(body), lower(?)) > 0

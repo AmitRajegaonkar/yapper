@@ -16,11 +16,15 @@ New-Item -ItemType Directory -Path $app -Force | Out-Null
 Copy-Item 'electron\node_modules\electron\dist\*' $payload -Recurse -Force
 Move-Item (Join-Path $payload 'electron.exe') (Join-Path $payload 'Yapper.exe')
 New-Item -ItemType Directory -Path (Join-Path $app 'electron'), (Join-Path $app 'yapper'), (Join-Path $app 'assets') -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $app 'models') -Force | Out-Null
+Copy-Item 'models\silero_vad_v6.onnx' (Join-Path $app 'models')
 Copy-Item 'electron\*.js', 'electron\*.html', 'electron\*.css' (Join-Path $app 'electron')
 Copy-Item 'electron\icons' (Join-Path $app 'electron') -Recurse
 Copy-Item 'yapper\*.py' (Join-Path $app 'yapper')
 Copy-Item 'run.py', 'requirements.txt', 'requirements-gpu.txt' $app
 Copy-Item 'assets\yapper-custom-icon.ico', 'assets\yapper_logo_transparent.png' (Join-Path $app 'assets')
+Copy-Item 'assets\benchmark-voice.flac' (Join-Path $app 'assets')
+Copy-Item 'assets\sound_effects' (Join-Path $app 'assets') -Recurse
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $csc /nologo /target:winexe "/out:$(Join-Path $payload 'Uninstall Yapper.exe')" '/win32icon:assets\yapper-custom-icon.ico' /reference:System.Windows.Forms.dll /reference:System.Drawing.dll 'packaging\Uninstaller.cs'
 if ($LASTEXITCODE -ne 0) { throw 'Failed to compile uninstaller.' }

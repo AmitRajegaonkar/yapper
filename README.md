@@ -130,10 +130,11 @@ git hub = GitHub
 open ai = OpenAI
 ```
 
-**Clean up dictation** is optional. It downloads Spokenly Cleanup 1 (about 639 MB) and uses
-a local CPU runtime to remove fillers, improve punctuation, and handle spoken corrections.
-The model stays loaded while cleanup is enabled. Writing tone mainly affects capitalization
-and ending punctuation; use **Preview cleanup** to see the result on sample text.
+**Clean up dictation** uses [S1-mini by Superwhisper](https://huggingface.co/superwhisper/s1-mini-GGUF)
+in Q4_K_M format (about 484 MB) for English only. Development uses `models/s1-mini-q4_k_m.gguf`
+when present; installed builds download it on first use. The model handles styling, automatic
+lists, and email layout through its trained controls. The model stays loaded while cleanup is
+enabled. Hinglish bypasses cleanup. See the model's license and notice in its repository.
 
 For a shorter delay after releasing the shortcut, change **Audio after release**. A longer
 tail reduces the chance of cutting off your last word.

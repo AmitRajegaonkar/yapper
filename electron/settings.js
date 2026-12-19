@@ -2,7 +2,10 @@ const mic = document.getElementById('microphone');
 const shortcutsDialog = document.getElementById('shortcuts-dialog');
 const cleanup = document.getElementById('cleanup');
 const tone = document.getElementById('tone');
+const structure = document.getElementById('cleanup-structure');
+const context = document.getElementById('cleanup-context');
 const computeDevice = document.getElementById('compute-device');
+const cleanupDevice = document.getElementById('cleanup-device');
 const speechModel = document.getElementById('speech-model');
 const chooseModel = document.getElementById('choose-model');
 const modelPath = document.getElementById('model-path');
@@ -33,7 +36,7 @@ function render(data) {
     engineStateTimer = setTimeout(() => badge.classList.remove('changing'), 220);
   }
   previousEngineState = data.state;
-  document.getElementById('device').textContent = data.device ? `Inference: ${data.device}` : '';
+  document.getElementById('device').textContent = data.benchmarkProgress || (data.device ? `Inference: ${data.device}` : '');
   document.getElementById('last-timing').textContent = data.timing
     ? `Last dictation: ${data.timing.after_release_s}s processing after release (${data.timing.audio_s}s audio${data.timing.asr_s == null ? '' : `, ${data.timing.asr_s}s speech model, ${data.timing.cleanup_s}s cleanup`}).`
     : 'Dictate a sentence to see its timing here.';
@@ -49,11 +52,19 @@ function render(data) {
   cleanup.checked = !!data.cleanup;
   document.getElementById('cleanup-status').textContent = !data.cleanup ? 'Off' :
     data.cleanupError ? `Unavailable: ${data.cleanupError}` :
-    data.cleanupStatus === true ? 'Model ready' : 'Loading model…';
-  tone.value = data.tone || 'auto';
+    data.cleanupStatus === true ? `Model ready · ${data.cleanupBackend || 'Local'}` : 'Loading model…';
+  cleanupDevice.value = data.cleanupDevice || 'cpu';
+  cleanupDevice.disabled = !['idle', 'done', 'copied', 'error'].includes(data.state);
+  const available = data.language !== 'hinglish' && data.cleanupAvailable !== false;
+  document.getElementById('english-cleanup').hidden = !available;
+  document.getElementById('english-writing').hidden = !available;
+  document.getElementById('hinglish-cleanup-note').hidden = available;
+  tone.value = data.tone || 'semi-formal';
+  structure.value = data.structure || 'lists';
+  context.value = data.context || 'general';
   computeDevice.value = data.deviceSetting === 'cpu' ? 'cpu' : 'gpu';
   computeDevice.disabled = !['idle', 'done', 'copied', 'error'].includes(data.state);
-  previewOutput.textContent = data.previewState === 'running' ? 'Running Spokenly Cleanup 1 locally…' :
+  previewOutput.textContent = data.previewState === 'running' ? 'Running S1-mini by Superwhisper locally…' :
     data.previewState === 'error' ? `Preview failed: ${data.previewError}` :
     data.previewState === 'done' ? data.preview : 'Choose a tone and preview the result.';
   previewButton.disabled = data.previewState === 'running';
@@ -92,7 +103,7 @@ function render(data) {
 mic.addEventListener('change', () => window.yapper.command({ command: 'microphone', device: JSON.parse(mic.value) }));
 const shortcutGroups = {hold:['Push to talk','Hold to record, release to insert.'],toggle:['Hands-free mode','Double-tap Left Ctrl to start and stop, or use your assigned shortcut.'],enter:['Press Enter','Send Enter in the focused application.']};
 const shortcutLabels = {ctrl_l:'Left Ctrl',ctrl_r:'Right Ctrl',alt_l:'Left Alt',alt_r:'Right Alt',shift_l:'Left Shift',shift_r:'Right Shift',cmd:'Left Win',cmd_r:'Right Win',mouse_middle:'Middle Click',mouse_x1:'Mouse Back',mouse_x2:'Mouse Forward',space:'Space',scroll_lock:'Scroll Lock'};
-const defaults = () => ({hold:['ctrl_l'],toggle:['double_ctrl_l'],enter:['mouse_middle']});
+const defaults = () => ({hold:['ctrl_l'],toggle:['double_ctrl_l'],enter:[]});
 const capturePanel = document.getElementById('shortcut-capture');
 const captureTarget = document.getElementById('capture-target');
 const captureSave = document.getElementById('capture-save');
@@ -153,6 +164,7 @@ function renderShortcuts(data) {
 }
 function beginCapture(group,index) {
   editingBinding = {group,index}; capturedBinding = ''; pressedCapture.clear(); chordCapture.clear();
+  document.querySelector('[data-mouse-binding="mouse_middle"]').hidden = group === 'enter';
   capturePanel.hidden = false; captureTarget.textContent = 'Preparing shortcut recorder…'; captureSave.disabled = true;
   document.getElementById('capture-title').textContent = `Record ${shortcutGroups[group][0]} shortcut`;
   window.yapper.command({command:'shortcut_capture',active:true});
@@ -172,6 +184,10 @@ function capturedKey(code) {
   return '';
 }
 function setCaptured(spec) {
+  if (editingBinding?.group === 'enter' && spec === 'mouse_middle') {
+    shortcutError.textContent = 'Middle Click is reserved for its normal action. Choose another shortcut.';
+    return;
+  }
   capturedBinding = spec; captureTarget.textContent = shortcutLabel(spec); captureSave.disabled = !spec || !current.shortcutCapture || !!pendingBindings;
 }
 shortcutsDialog.addEventListener('keydown', event => {
@@ -222,8 +238,11 @@ window.addEventListener('blur', endCapture);
 
 postroll.addEventListener('change', () => window.yapper.command({ command: 'postroll', seconds: Number(postroll.value) }));
 cleanup.addEventListener('change', () => window.yapper.command({ command: 'cleanup', enabled: cleanup.checked }));
-tone.addEventListener('change', () => window.yapper.command({ command: 'tone', tone: tone.value }));
+for (const control of [tone, structure, context]) {
+  control.addEventListener('change', () => window.yapper.command({command:'tone', tone:tone.value, structure:structure.value, context:context.value}));
+}
 computeDevice.addEventListener('change', () => window.yapper.command({ command: 'device', mode: computeDevice.value }));
+cleanupDevice.addEventListener('change', () => window.yapper.command({ command: 'cleanup_device', mode: cleanupDevice.value }));
 language.addEventListener('change', () => window.yapper.command({ command: 'language', language: language.value }));
 async function selectLocalModel(model) {
   const path = await window.yapper.chooseModel(model);
@@ -236,7 +255,7 @@ speechModel.addEventListener('change', () => {
 });
 chooseModel.addEventListener('click', () => selectLocalModel(speechModel.value));
 previewButton.addEventListener('click', () => {
-  window.yapper.command({ command: 'cleanup_preview', text: previewInput.value, tone: tone.value });
+  window.yapper.command({ command: 'cleanup_preview', text: previewInput.value, tone: tone.value, structure: structure.value, context: context.value });
 });
 document.getElementById('save-vocabulary').addEventListener('click', () => {
   const terms = vocabulary.value.split(/\r?\n/).map(term => term.trim()).filter(Boolean);
@@ -331,18 +350,38 @@ document.getElementById('word-form').onsubmit = event => {
 };
 const wordFile = document.getElementById('word-file');
 document.getElementById('import-words').onclick = () => wordFile.click();
+const exportWords = document.createElement('button');
+exportWords.textContent = 'Export';
+exportWords.onclick = async () => {
+  try {
+    if (await window.yapper.library('export-dictionary')) document.getElementById('word-import-status').textContent = 'Dictionary exported.';
+  } catch (error) { document.getElementById('word-import-status').textContent = error.message; }
+};
+document.getElementById('import-words').after(exportWords);
 wordFile.onchange = async () => {
   const file = wordFile.files[0]; if (!file) return;
   const status = document.getElementById('word-import-status');
   try {
     if (file.size > 100000) throw Error('File is too large.');
     const text = await file.text();
-    const imported = file.name.toLowerCase().endsWith('.json') ? JSON.parse(text) : text.split(/\r?\n/).filter(line => line.trim());
+    const parsed = file.name.toLowerCase().endsWith('.json') ? JSON.parse(text) : text.split(/\r?\n/).filter(line => line.trim());
+    const imported = Array.isArray(parsed) ? parsed : parsed?.vocabulary;
     if (!Array.isArray(imported) || imported.some(term => typeof term !== 'string' || !term.trim() || term.trim().length > 60)) throw Error('Use a JSON array of words or a text file with one word or phrase per line (up to 60 characters).');
     const words = [...(current.vocabulary || [])];
     for (const term of imported) if (!words.some(word => word.toLowerCase() === term.trim().toLowerCase())) words.push(term.trim());
     if (words.length > 20) throw Error('Import exceeds the 20 recognition term limit.');
-    window.yapper.command({command:'vocabulary', terms:words}); status.textContent = 'Vocabulary import submitted.';
+    const rules = Object.assign(Object.create(null), current.spelling || {});
+    if (!Array.isArray(parsed)) {
+      if (!parsed.spelling || typeof parsed.spelling !== 'object' || Array.isArray(parsed.spelling)) throw Error('Invalid dictionary backup.');
+      for (const [from,to] of Object.entries(parsed.spelling)) {
+        const key = from.trim().toLowerCase();
+        if (!key || key.length > 60 || typeof to !== 'string' || !to.trim() || to.trim().length > 60) throw Error('Invalid spelling correction.');
+        if (!Object.hasOwn(rules,key)) rules[key]=to.trim();
+      }
+      if (Object.keys(rules).length > 100) throw Error('Import exceeds the 100 correction limit.');
+      window.yapper.command({command:'spelling', rules});
+    }
+    window.yapper.command({command:'vocabulary', terms:words}); status.textContent = 'Dictionary import submitted. Existing terms were kept.';
   } catch (error) { status.textContent = error.message; }
   finally { wordFile.value = ''; }
 };

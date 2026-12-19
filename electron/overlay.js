@@ -4,6 +4,22 @@ const labels = {
   error: 'Yapper needs attention',
 };
 
+const soundEffects = {
+  start: new Audio,
+  end: new Audio('../assets/sound_effects/ui-pop-sound.mp3'),
+  popup: new Audio('../assets/sound_effects/ui-sound.mp3'),
+};
+for (const audio of Object.values(soundEffects)) {
+  audio.preload = 'auto';
+  audio.volume = 0.7
+}
+window.yapper.onSound(name => {
+  const audio = soundEffects[name];
+  if (!audio) return;
+  audio.currentTime = 0;
+  audio.play().catch(error => console.warn('Could not play dictation sound:', error));
+});
+
 const bars = document.querySelectorAll('.wave i');
 const pill = document.getElementById('bar');
 window.yapper.onTutorialHighlight(active => document.body.classList.toggle('tutorial-highlight', active));
@@ -69,7 +85,12 @@ function render(status) {
   document.body.classList.toggle('dock-right', status.dock === 'right');
   bar.className = `bar ${state}${dragging ? ' dragging' : ''}`;
   if (state !== 'listening') quiet();
-  bar.setAttribute('aria-label', labels[state] || labels.idle);
+  const label = state === 'loading'
+    ? `Loading ${status.language === 'hinglish' ? 'Hinglish' : 'English'} model. Please wait.`
+    : labels[state] || labels.idle;
+  bar.setAttribute('aria-label', label);
+  bar.title = label;
+  bar.setAttribute('aria-busy', String(state === 'loading'));
 }
 
 window.yapper.onStatus(render);

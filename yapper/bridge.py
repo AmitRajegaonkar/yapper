@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication
 
 from . import asr
 from .config import Config, validate_local_model
-from .cleanup import format_spoken_list
+from .cleanup import STYLINGS, STRUCTURES, CONTEXTS
 from .controller import Controller
 from .hotkey import HotkeyListener, resolve_key, shortcuts_from_config, validate_shortcuts
 
@@ -32,6 +32,14 @@ class Commands(QObject):
 
 def main() -> None:
     cfg = Config.load()
+    if cfg.benchmark_pending:
+        from .benchmark import configure
+        try:
+            configure(cfg, lambda message: emit("benchmark_progress", message=message))
+        except Exception as exc:
+            print(f"[yapper] benchmark unavailable: {exc}", flush=True)
+            cfg.benchmark_pending = False
+            cfg.save("benchmark_pending")
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     controller = Controller(cfg, asr.build(cfg))
@@ -53,7 +61,8 @@ def main() -> None:
             hotkey.start()
         emit("ready", ok=ok, model=cfg.model, model_path=cfg.local_model_path, device=controller.asr.device if ok else None,
              device_setting=cfg.device, hotkey=cfg.hotkey, handsfree_hotkey=cfg.handsfree_hotkey, shortcuts=shortcuts_from_config(cfg), postroll=cfg.postroll_s,
-             cleanup=cfg.cleanup_enabled, tone=cfg.cleanup_tone,
+             cleanup=cfg.use_cleanup, cleanup_available=cfg.cleanup_available, cleanup_device=cfg.cleanup_device, tone=cfg.cleanup_tone,
+             structure=cfg.cleanup_structure, context=cfg.cleanup_context,
              vocabulary=cfg.vocabulary, corrections=cfg.corrections, spelling=cfg.spelling,
              error=controller.last_error if not ok else "")
 
@@ -75,7 +84,7 @@ def main() -> None:
         emit("state", state=new_state, error=controller.last_error if new_state == "error" else "")
 
     controller.sig_ready.connect(on_ready)
-    controller.sig_cleanup_ready.connect(lambda ok, message: emit("cleanup_status", ok=ok, error=message))
+    controller.sig_cleanup_ready.connect(lambda ok, message: emit("cleanup_status", ok=ok, error=message, backend=controller.cleanup.backend if ok else ""))
     controller.sig_timing.connect(lambda metrics: emit("timing", **metrics))
     controller.sig_transcript.connect(lambda text, pasted, reason, seconds: emit(
         "transcript", text=text, pasted=pasted, reason=reason, seconds=seconds))
@@ -99,6 +108,8 @@ def main() -> None:
                 cfg.save("input_device")
                 emit("microphone", selected=selection)
             elif name == "cleanup":
+                if not cfg.cleanup_available:
+                    raise ValueError("Cleanup is available for English dictation only")
                 enabled = command.get("enabled")
                 if not isinstance(enabled, bool):
                     raise ValueError("enabled must be true or false")
@@ -113,11 +124,26 @@ def main() -> None:
                 emit("cleanup", enabled=enabled)
             elif name == "tone":
                 tone = command.get("tone")
-                if tone not in ("auto", "formal", "casual", "very casual"):
-                    raise ValueError("unknown tone")
+                structure = command.get("structure", cfg.cleanup_structure)
+                context = command.get("context", cfg.cleanup_context)
+                if tone not in STYLINGS or structure not in STRUCTURES or context not in CONTEXTS:
+                    raise ValueError("Invalid writing style settings")
                 cfg.cleanup_tone = tone
-                cfg.save("cleanup_tone")
-                emit("tone", tone=tone)
+                cfg.cleanup_structure = structure
+                cfg.cleanup_context = context
+                cfg.save("cleanup_tone", "cleanup_structure", "cleanup_context")
+                emit("tone", tone=tone, structure=structure, context=context)
+            elif name == "cleanup_device":
+                requested = command.get("mode")
+                if requested not in ("cpu", "gpu"):
+                    raise ValueError("cleanup device must be CPU or GPU")
+                if state not in ("idle", "done", "copied", "error") or controller.recorder.recording:
+                    raise RuntimeError("finish the current dictation before switching devices")
+                if cfg.cleanup_device != requested:
+                    cfg.cleanup_device = requested
+                    cfg.save("cleanup_device")
+                    emit("cleanup_device_changing", mode=requested)
+                    shutdown()
             elif name == "device":
                 requested = command.get("mode")
                 if requested not in ("cpu", "gpu"):
@@ -168,22 +194,26 @@ def main() -> None:
                 cfg.save("postroll_s")
                 emit("postroll", seconds=cfg.postroll_s)
             elif name == "cleanup_preview":
+                if not cfg.cleanup_available:
+                    raise ValueError("Cleanup is available for English dictation only")
                 sample = command.get("text")
                 chosen_tone = command.get("tone", cfg.cleanup_tone)
+                structure = command.get("structure", cfg.cleanup_structure)
+                context = command.get("context", cfg.cleanup_context)
                 if not isinstance(sample, str) or not sample.strip() or len(sample) > 400:
                     raise ValueError("preview text must be 1 to 400 characters")
-                if chosen_tone not in ("auto", "formal", "casual", "very casual"):
-                    raise ValueError("unknown preview tone")
+                if chosen_tone not in STYLINGS or structure not in STRUCTURES or context not in CONTEXTS:
+                    raise ValueError("Invalid preview settings")
                 if state in ("listening", "processing"):
                     raise RuntimeError("finish the current dictation before previewing cleanup")
                 def preview():
                     try:
-                        result = controller.cleanup.apply(sample, chosen_tone)
-                        emit("cleanup_preview", text=format_spoken_list(result), tone=chosen_tone)
+                        result = controller.cleanup.apply(sample, chosen_tone, structure=structure, context=context)
+                        emit("cleanup_preview", text=result, tone=chosen_tone, structure=structure, context=context)
                     except Exception as exc:
                         emit("command_error", command="cleanup_preview", message=str(exc))
                     finally:
-                        if not cfg.cleanup_enabled:
+                        if not cfg.use_cleanup:
                             controller.cleanup.close()
                 threading.Thread(target=preview, daemon=True).start()
             elif name == "vocabulary":
@@ -195,6 +225,18 @@ def main() -> None:
                 cfg.vocabulary = list(dict.fromkeys(term.strip() for term in terms if term.strip()))
                 cfg.save("vocabulary")
                 emit("vocabulary", terms=cfg.vocabulary)
+            elif name == "learn_spelling":
+                old, new = command.get("from"), command.get("to")
+                if not all(isinstance(value, str) and 0 < len(value.strip()) <= 60 for value in (old, new)):
+                    raise ValueError("Invalid spelling correction")
+                old, new = old.strip().lower(), new.strip()
+                if old in cfg.spelling and cfg.spelling[old] != new:
+                    raise ValueError("This phrase already has a dictionary correction. Edit it in Dictionary.")
+                if old not in cfg.spelling and len(cfg.spelling) >= 100:
+                    raise ValueError("Dictionary correction limit reached")
+                cfg.spelling = {**cfg.spelling, old: new}
+                cfg.save("spelling")
+                emit("spelling", rules=cfg.spelling)
             elif name == "spelling":
                 rules = command.get("rules")
                 if not isinstance(rules, dict) or len(rules) > 100 or any(

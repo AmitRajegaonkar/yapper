@@ -216,6 +216,53 @@ function updateHistoryDate(){
   $('history-date').textContent=current?.dataset.label || '';
 }
 document.querySelector('.history-scroll').addEventListener('scroll',updateHistoryDate,{passive:true});
+let editingHistory = null;
+let suggestedSpelling = null;
+function suggestSpelling(original, revised) {
+  const words = text => text.trim().split(/\s+/u);
+  const before = words(original), after = words(revised);
+  while (before.length && after.length && before[0] === after[0]) { before.shift(); after.shift(); }
+  while (before.length && after.length && before.at(-1) === after.at(-1)) { before.pop(); after.pop(); }
+  if (!before.length || !after.length || before.length > 5 || after.length > 5) return null;
+  const clean = parts => parts.join(' ').replace(/^[,.;!?]+|[,.;!?]+$/g, '');
+  const from = clean(before), to = clean(after);
+  if (!from || !to || from === to || from.length > 60 || to.length > 60 || /[\r\n]/.test(from+to)) return null;
+  if (!/\p{L}/u.test(from) || !/\p{L}/u.test(to)) return null;
+  return {from,to};
+}
+const historyEditor = $('history-edit-dialog');
+function updateSpellingSuggestion() {
+  suggestedSpelling = editingHistory ? suggestSpelling(editingHistory.body, $('history-edit-text').value) : null;
+  $('history-learn-row').hidden = !suggestedSpelling;
+  $('history-learn').checked = false;
+  $('history-learn-label').textContent = suggestedSpelling ? `Remember “${suggestedSpelling.from}” → “${suggestedSpelling.to}”` : '';
+}
+function editHistory(row) {
+  editingHistory = row;
+  $('history-edit-text').value = row.body;
+  $('history-edit-error').textContent = '';
+  updateSpellingSuggestion();
+  historyEditor.showModal();
+}
+$('history-edit-text').addEventListener('input', updateSpellingSuggestion);
+$('history-edit-cancel').onclick = () => historyEditor.close();
+$('history-edit-form').onsubmit = async event => {
+  event.preventDefault();
+  if (!editingHistory) return;
+  const text = $('history-edit-text').value.trim();
+  if (!text) return;
+  const rule = $('history-learn').checked ? suggestedSpelling : null;
+  const submit = event.submitter;
+  if (submit) submit.disabled = true;
+  try {
+    await api.library('edit', {id:editingHistory.id, original:editingHistory.body, text});
+    if (rule) api.command({command:'learn_spelling', ...rule});
+    historyEditor.close();
+    notify(rule ? 'Dictation saved. Dictionary correction submitted.' : 'Dictation saved.');
+    await refresh();
+  } catch (error) { $('history-edit-error').textContent = error.message; }
+  finally { if (submit) submit.disabled = false; }
+};
 function append(row){
   const date=new Date(row.created);
   const key=iso(date);
@@ -227,10 +274,11 @@ function append(row){
     $('records').append(heading);
   }
   const el=document.createElement('article');
-  el.innerHTML='<time></time><p></p><div class="actions"><button title="Copy" aria-label="Copy">'+icon('copy')+'</button><button title="Delete" aria-label="Delete">'+icon('delete')+'</button></div>';
+  el.innerHTML='<time></time><p></p><div class="actions"><button title="Edit" aria-label="Edit">'+icon('pen')+'</button><button title="Copy" aria-label="Copy">'+icon('copy')+'</button><button title="Delete" aria-label="Delete">'+icon('delete')+'</button></div>';
   el.querySelector('time').textContent=date.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
   el.querySelector('p').textContent=row.body;
-  const [copy,del]=el.querySelectorAll('button');
+  const [edit,copy,del]=el.querySelectorAll('button');
+  edit.onclick=()=>editHistory(row);
   copy.onclick=async()=>{await api.library('copy',row.body);notify('Copied to clipboard')};
   del.onclick=()=>remove(row.id);
   $('records').append(el);

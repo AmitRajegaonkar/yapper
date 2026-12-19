@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('yapper', {
+  onSound: callback => ipcRenderer.on('yapper:sound', (_, name) => callback(name)),
   onMeter: callback => ipcRenderer.on('yapper:meter', (_, levels) => callback(levels)),
   onDockPreview: callback => ipcRenderer.on('dock-preview', (_, dock) => callback(dock)),
   onOsdMenuData: callback => ipcRenderer.on('yapper:osd-menu-data', (_, data) => callback(data)),

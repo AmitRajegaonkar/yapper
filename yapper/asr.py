@@ -105,6 +105,17 @@ def correct_words(text: str, corrections: dict[str, str]) -> str:
                   text, flags=re.IGNORECASE)
 
 
+def correct_spelling(text: str, rules: dict[str, str]) -> str:
+    """Match confirmed phrases with equivalent spacing or hyphenation."""
+    normalize = lambda value: re.sub(r"[\s\-‐‑–]+", " ", value.strip().lower())
+    words = {normalize(key): value.strip() for key, value in rules.items() if key.strip() and value.strip()}
+    if not words:
+        return text
+    patterns = [r"[\s\-‐‑–]+".join(map(re.escape, key.split())) for key in sorted(words, key=len, reverse=True)]
+    return re.sub(r"(?<!\w)(?:" + "|".join(patterns) + r")(?!\w)",
+                  lambda match: words[normalize(match.group())], text, flags=re.I)
+
+
 class ASR:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -155,14 +166,16 @@ class ASR:
         if audio is None or audio.size == 0:
             return ""
         self.load()
+        terms = list(dict.fromkeys([*self.cfg.vocabulary, *self.cfg.spelling.values()]))[:20]
         segs, _ = self._m.transcribe(
             _lead_pad(_normalize(audio), self.cfg.sample_rate), language="en",
             beam_size=self.cfg.beam_size, temperature=0,
             condition_on_previous_text=False, vad_filter=False,
             without_timestamps=True,                          # the models were fine-tuned without timestamps
-            no_repeat_ngram_size=8, repetition_penalty=1.05)
+            no_repeat_ngram_size=8, repetition_penalty=1.05,
+            hotwords=", ".join(terms) or None)
         text = "".join(s.text for s in segs).strip()
-        return correct_words(text, self.cfg.corrections)
+        return text
 
 
 def build(cfg) -> ASR:

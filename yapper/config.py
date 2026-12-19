@@ -45,8 +45,12 @@ class Config:
     corrections: dict[str, str] = field(default_factory=dict)
     spelling: dict[str, str] = field(default_factory=dict)
     vocabulary: list[str] = field(default_factory=list)
-    cleanup_enabled: bool = False
-    cleanup_tone: str = "auto"  # auto | formal | casual | very casual
+    cleanup_enabled: bool = True
+    cleanup_device: str = "cpu"
+    benchmark_pending: bool = False
+    cleanup_tone: str = "semi-formal"
+    cleanup_structure: str = "lists"
+    cleanup_context: str = "general"
     cpu_threads: int = 0       # 0 = auto
     sample_rate: int = 16000
     input_device: dict | None = None  # {name, hostapi}; None follows the system default
@@ -70,6 +74,7 @@ class Config:
     @classmethod
     def load(cls) -> "Config":
         cfg = cls()
+        data = {}
         if CONFIG_PATH.exists():
             try:
                 data = json.loads(CONFIG_PATH.read_text("utf-8"))
@@ -91,8 +96,16 @@ class Config:
             if getattr(cfg, name) not in allowed:
                 print(f"[config] unknown {name} {getattr(cfg, name)!r}; using {default!r}")
                 setattr(cfg, name, default)
-        if cfg.cleanup_tone not in ("auto", "formal", "casual", "very casual"):
-            cfg.cleanup_tone = "auto"
+        if "cleanup_structure" not in data:
+            cfg.cleanup_tone = {"auto": "semi-formal", "very casual": "casual", "casual": "semi-casual"}.get(cfg.cleanup_tone, cfg.cleanup_tone)
+        if cfg.cleanup_tone not in ("casual", "semi-casual", "semi-formal", "formal"):
+            cfg.cleanup_tone = "semi-formal"
+        if cfg.cleanup_structure not in ("prose", "lists"):
+            cfg.cleanup_structure = "lists"
+        if cfg.cleanup_context not in ("general", "email"):
+            cfg.cleanup_context = "general"
+        if cfg.cleanup_device not in ("cpu", "gpu"):
+            cfg.cleanup_device = "cpu"
         if cfg.model.startswith("local-"):
             try:
                 cfg.local_model_path = validate_local_model(cfg.model, cfg.local_model_path)
@@ -101,6 +114,14 @@ class Config:
                 cfg.model = "moonshine"
                 cfg.local_model_path = None
         return cfg
+
+    @property
+    def cleanup_available(self) -> bool:
+        return self.model not in ("tiny", "base", "local-whisper-ct2")
+
+    @property
+    def use_cleanup(self) -> bool:
+        return self.cleanup_available and self.cleanup_enabled
 
     def save(self, *keys: str) -> None:
         """Persist only the given settings (so one-off CLI flags never get saved)."""
