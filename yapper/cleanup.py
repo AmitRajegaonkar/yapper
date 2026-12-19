@@ -14,6 +14,7 @@ import zipfile
 from pathlib import Path
 
 from .models import CACHE
+from .download import download
 from .list_format import validate_and_number
 
 MODEL_NAME = "s1-mini-q4_k_m.gguf"
@@ -65,20 +66,8 @@ def already_clean(text: str, tone: str, *, structure: str, context: str) -> bool
 
 
 def _download(url: str, path: Path, minimum_size: int) -> None:
-    if path.is_file() and path.stat().st_size >= minimum_size:
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(path.name + ".download")
-    print(f"[yapper] downloading {path.name} ...", flush=True)
-    try:
-        with urllib.request.urlopen(url, timeout=60) as source, temp.open("wb") as output:
-            while block := source.read(1024 * 1024):
-                output.write(block)
-        if temp.stat().st_size < minimum_size:
-            raise OSError(f"incomplete download: {path.name}")
-        temp.replace(path)
-    finally:
-        temp.unlink(missing_ok=True)
+    name = "S1-mini Q4_K_M" if path == MODEL else f"Cleanup runtime ({path.name})" if path.suffix == ".zip" else f"S1-mini {path.name}"
+    download(url, path, minimum_size, name, MODEL_BYTES if path == MODEL else None)
 
 
 class Cleanup:

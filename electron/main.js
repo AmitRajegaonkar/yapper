@@ -12,6 +12,7 @@ let overlayDrag;
 let settings;
 let setup;
 let firstRun = false;
+let setupPreparing = false;
 let tutorialPending = false;
 let tutorialHighlight = false;
 let pendingMicLabel = '';
@@ -55,8 +56,9 @@ function send(command) {
 
 function broadcast() {
   status.dock = barDock;
+  status.setupPreparing = setupPreparing;
   resizeOverlay();
-  for (const win of [overlay, settings]) {
+  for (const win of [overlay, settings, setup]) {
     if (win && !win.isDestroyed()) win.webContents.send('yapper:status', status);
   }
   sendOsdMenuData();
@@ -77,6 +79,7 @@ function handleEvent(event) {
     return;
   }
   switch (event.type) {
+    case 'download_progress': status.download = event.state === 'complete' ? null : event; break;
     case 'benchmark_progress': status.benchmarkProgress = event.message; break;
     case 'ready':
       status = { ...status, ready: event.ok, model: event.model, language: ['tiny', 'base'].includes(event.model) ? 'hinglish' : 'english', modelPath: event.model_path || null, device: event.device || '', deviceSetting: event.device_setting || 'auto', hotkey: event.hotkey, handsfreeHotkey: event.handsfree_hotkey || 'none', shortcuts: event.shortcuts, shortcutCapture:false, postroll: event.postroll, cleanup: event.cleanup, cleanupAvailable: event.cleanup_available, tone: event.tone, structure: event.structure, context: event.context, vocabulary: event.vocabulary, corrections: event.corrections, spelling: event.spelling || {}, state: event.ok ? 'idle' : 'error', error: event.error || '' };
@@ -155,9 +158,19 @@ function handleEvent(event) {
       break;
   }
   broadcast();
+  if (setupPreparing && status.ready && (!status.cleanup || status.cleanupStatus === true)) {
+    setupPreparing = false;
+    status.setupPreparing = false;
+    tutorialPending = true;
+    saveUi();
+    if (setup && !setup.isDestroyed()) setup.close();
+    createOverlay();
+    openSettings('home');
+  }
 }
 
 function startBridge() {
+  status.download = null;
   const venvPython = process.platform === 'win32'
     ? path.join(root, '.venv', 'Scripts', 'python.exe')
     : path.join(root, '.venv', 'bin', 'python');
@@ -179,6 +192,7 @@ function startBridge() {
     broadcast();
   });
   bridge.on('exit', (code) => {
+    status.download = null;
     if (restartPending && !quitting) {
       restartPending = false;
       startBridge();
@@ -407,13 +421,14 @@ function titleCaseName(value) {
 }
 
 function saveUi() {
-  try { fs.writeFileSync(uiPath(), JSON.stringify({ showBar, barDock, barDisplayId, keepHistory, sounds, hideUntil, profileName })); }
+  try { fs.writeFileSync(uiPath(), JSON.stringify({ showBar, barDock, barDisplayId, keepHistory, sounds, hideUntil, profileName, setupPreparing })); }
   catch (error) { console.error('Could not save bar position:', error); }
 }
 
 function loadUi() {
   try {
     const saved = JSON.parse(fs.readFileSync(uiPath(), 'utf8'));
+    setupPreparing = !firstRun && saved.setupPreparing === true;
     if (typeof saved.profileName === 'string') profileName = titleCaseName(saved.profileName);
     showBar = saved.showBar !== false;
     keepHistory = saved.keepHistory !== false;
@@ -514,7 +529,7 @@ function showTranscriptCard() {
 }
 
 function openSettings(page = 'general') {
-  if (firstRun) { openSetup(); return; }
+  if (firstRun || setupPreparing) { openSetup(); return; }
   if (typeof page !== 'string') page = 'general';
   if (settings && !settings.isDestroyed()) {
     if (settings.isMinimized()) settings.restore();
@@ -546,7 +561,7 @@ function openSetup() {
     title: 'Set up Yapper', icon: appIcon, backgroundColor: '#0b0b0b', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
-  setup.loadFile(path.join(__dirname, 'setup.html'));
+  setup.loadFile(path.join(__dirname, 'setup.html'), {hash: setupPreparing ? 'preparing' : ''});
   setup.on('closed', () => { setup = null; });
 }
 
@@ -604,8 +619,8 @@ app.whenReady().then(() => {
   if (icon.isEmpty()) throw new Error(`Could not load application icon: ${appIcon}`);
   tray = new Tray(icon);
   tray.on('click', () => openSettings('home'));
-  if (!firstRun) createOverlay();
-  if (firstRun) openSetup();
+  if (!firstRun && !setupPreparing) createOverlay();
+  if (firstRun || setupPreparing) openSetup();
   updateTray();
   if (!firstRun) startBridge();
   screen.on('display-metrics-changed', positionOverlay);
@@ -616,6 +631,7 @@ app.on('window-all-closed', () => {});
 ipcMain.handle('yapper:snapshot', () => status);
 ipcMain.handle('tutorial:pending', (event) => {
   if (event.sender !== settings?.webContents) return false;
+  if (!status.ready) return false;
   const pending = tutorialPending;
   tutorialPending = false;
   return pending;
@@ -649,16 +665,25 @@ ipcMain.handle('setup:complete', (event, choice) => {
   fs.mkdirSync(path.dirname(configFile), { recursive: true });
   let existing = {};
   try { existing = JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch { /* First installation */ }
-  fs.writeFileSync(configFile, JSON.stringify({...existing, version: 2, model: choice.language === 'hinglish' ? 'tiny' : 'moonshine', precision: 'int8', hotkey: choice.hotkey, shortcuts, benchmark_pending: true}, null, 2));
+  fs.writeFileSync(configFile, JSON.stringify({...existing, version: 2, model: choice.language === 'hinglish' ? 'tiny' : 'moonshine', precision: 'int8', hotkey: choice.hotkey, shortcuts, cleanup_enabled: true, benchmark_pending: true}, null, 2));
   pendingMicLabel = typeof choice.microphoneLabel === 'string' ? choice.microphoneLabel : '';
   profileName = titleCaseName(choice.displayName);
-  saveUi();
   firstRun = false;
-  tutorialPending = true;
-  setup.close();
-  createOverlay();
-  openSettings('home');
+  setupPreparing = true;
+  saveUi();
+  broadcast();
   startBridge();
+});
+ipcMain.handle('setup:retry', (event) => {
+  if (!setupPreparing || event.sender !== setup?.webContents) throw Error('Setup is not active');
+  if (status.state !== 'error' && !(status.ready && status.cleanupStatus === false)) return;
+  status = {...status, ready: false, state: 'loading', error: '', cleanupError: '', cleanupStatus: null, download: null, benchmarkProgress: ''};
+  broadcast();
+  if (bridge && bridge.exitCode === null && !bridge.killed && send({command:'quit'})) {
+    restartPending = true;
+  } else {
+    startBridge();
+  }
 });
 ipcMain.handle('yapper:choose-model', async (event, model) => {
   if (event.sender !== settings?.webContents) throw Error('Invalid window');
@@ -713,21 +738,56 @@ ipcMain.handle('history:backup', async (event, action) => {
   if (event.sender !== settings?.webContents || !history) throw Error('History unavailable');
   const filters = [{name:'Yapper SQLite database', extensions:['sqlite']}];
   if (action === 'export') {
-    const result = await dialog.showSaveDialog(settings, {title:'Export dictation history',defaultPath:`Yapper-history-${new Date().toISOString().slice(0,10)}.sqlite`,filters});
+    const result = await dialog.showSaveDialog(settings, {title:'Export Yapper backup',defaultPath:`Yapper-backup-${new Date().toISOString().slice(0,10)}.sqlite`,filters});
     if (result.canceled) return null;
     if (fs.existsSync(result.filePath)) throw Error('Choose a new backup filename.');
-    history.exportDatabase(result.filePath);
-    return 'History exported';
+    const configFile = path.join(app.getPath('home'), '.yapper', 'config.json');
+    const config = fs.existsSync(configFile) ? JSON.parse(fs.readFileSync(configFile, 'utf8')) : {};
+    const ui = {showBar, barDock, barDisplayId, keepHistory, sounds, profileName,
+      login: process.platform === 'win32' && app.getLoginItemSettings({args:loginArgs}).openAtLogin};
+    history.exportDatabase(result.filePath, {config, ui});
+    return 'History and settings exported';
   }
   if (action === 'import') {
-    const result = await dialog.showOpenDialog(settings, {title:'Import dictation history',properties:['openFile'],filters});
+    if (!['idle', 'done', 'copied', 'error'].includes(status.state)) throw Error('Finish dictation before importing a backup.');
+    const result = await dialog.showOpenDialog(settings, {title:'Import Yapper backup',properties:['openFile'],filters});
     if (result.canceled) return null;
-    const count = history.importDatabase(result.filePaths[0]);
+    const configFile = path.join(app.getPath('home'), '.yapper', 'config.json');
+    const resultInfo = history.importDatabase(result.filePaths[0], backup => {
+      if (!backup.config || typeof backup.config !== 'object' || Array.isArray(backup.config) || !backup.ui || typeof backup.ui !== 'object' || Array.isArray(backup.ui)) throw Error('Invalid backup settings');
+      const config = {...backup.config, benchmark_pending:false};
+      const ui = backup.ui;
+      for (const key of ['showBar','keepHistory','sounds','login']) if (typeof ui[key] !== 'boolean') throw Error('Invalid backup settings');
+      if (!['bottom','left','right'].includes(ui.barDock) || (ui.profileName !== null && typeof ui.profileName !== 'string') || (ui.barDisplayId !== null && !Number.isInteger(ui.barDisplayId))) throw Error('Invalid backup settings');
+      const originalConfig = fs.existsSync(configFile) ? fs.readFileSync(configFile) : null;
+      const originalUi = fs.existsSync(uiPath()) ? fs.readFileSync(uiPath()) : null;
+      try {
+        fs.mkdirSync(path.dirname(configFile), {recursive:true});
+        fs.writeFileSync(configFile, JSON.stringify(config, null, 2));
+        fs.writeFileSync(uiPath(), JSON.stringify({...ui, hideUntil:0}, null, 2));
+        if (process.platform === 'win32') app.setLoginItemSettings({openAtLogin:ui.login, args:loginArgs});
+      } catch (error) {
+        if (originalConfig) fs.writeFileSync(configFile, originalConfig); else fs.rmSync(configFile, {force:true});
+        if (originalUi) fs.writeFileSync(uiPath(), originalUi); else fs.rmSync(uiPath(), {force:true});
+        throw error;
+      }
+      loadUi();
+      refreshBarVisibility();
+      positionOverlay();
+    });
     const text = history.latest();
     lastTranscript = text ? {text,pasted:false,reason:''} : null;
     sendOsdMenuData();
     updateTray();
-    return `Imported ${count} dictations`;
+    if (resultInfo.settings) {
+      settings.webContents.send('yapper:settings-restored');
+      restartPending = true;
+      status.ready = false;
+      status.state = 'loading';
+      broadcast();
+      if (!send({command:'quit'})) { restartPending = false; startBridge(); }
+    }
+    return `Imported ${resultInfo.count} dictations${resultInfo.settings ? ' and restored settings' : ' (history-only backup)'}`;
   }
   throw Error('Unknown backup action');
 });

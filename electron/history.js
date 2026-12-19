@@ -36,13 +36,29 @@ module.exports = function history(file) {
       if (id === 'all') db.exec('DELETE FROM clips');
       else db.prepare('DELETE FROM clips WHERE id=?').run(id);
     },
-    exportDatabase(target) {
+    exportDatabase(target, settings) {
       db.prepare('VACUUM INTO ?').run(target);
+      if (settings) {
+        const backup = new DatabaseSync(target);
+        try {
+          backup.exec('CREATE TABLE yapper_backup_settings (version INTEGER NOT NULL, data TEXT NOT NULL)');
+          backup.prepare('INSERT INTO yapper_backup_settings VALUES (?, ?)').run(1, JSON.stringify(settings));
+        } finally { backup.close(); }
+      }
     },
-    importDatabase(source) {
+    importDatabase(source, restoreSettings) {
       const backup = new DatabaseSync(source, { readOnly: true });
-      let rows;
-      try { rows = backup.prepare('SELECT created, body, words, seconds FROM clips').all(); }
+      let rows, settings = null;
+      try {
+        rows = backup.prepare('SELECT created, body, words, seconds FROM clips').all();
+        const hasSettings = backup.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='yapper_backup_settings'").get();
+        if (hasSettings) {
+          const entries = backup.prepare('SELECT version, data FROM yapper_backup_settings LIMIT 2').all();
+          if (entries.length !== 1 || entries[0].version !== 1 || typeof entries[0].data !== 'string' || entries[0].data.length > 1000000) throw Error('Invalid backup settings');
+          settings = JSON.parse(entries[0].data);
+          if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw Error('Invalid backup settings');
+        }
+      }
       finally { backup.close(); }
       const exists = db.prepare('SELECT 1 FROM clips WHERE created=? AND body=? AND words=? AND seconds=? LIMIT 1');
       db.exec('BEGIN');
@@ -55,9 +71,10 @@ module.exports = function history(file) {
             imported++;
           }
         }
+        if (settings && restoreSettings) restoreSettings(settings);
         db.exec('COMMIT');
       } catch (error) { db.exec('ROLLBACK'); throw error; }
-      return imported;
+      return {count: imported, settings: !!settings};
     },
     close() { db.close(); }
   };

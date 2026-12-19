@@ -1,13 +1,14 @@
 const $ = id => document.getElementById(id);
-const steps = ['permission','mic-test','shortcut-test','shortcut-options','profile-step','language-step'];
-const titles = ['Allow microphone access','Test your microphone','Test your shortcut','Set up shortcuts','Make Yapper yours','Choose your language'];
+const steps = ['permission','mic-test','shortcut-test','shortcut-options','profile-step','language-step','preparation-step'];
+const titles = ['Allow microphone access','Test your microphone','Test your shortcut','Set up shortcuts','Make Yapper yours','Choose your language','Preparing Yapper'];
 const descriptions = [
   'Yapper needs your microphone to transcribe speech. Audio stays on your computer.',
   'Speak normally and check that the violet bars respond.',
   'Press the selected key to confirm that your keyboard sends it.',
   'Choose how you want to dictate and send messages.',
   'Tell us what to call you on this computer.',
-  'English uses Moonshine. Hinglish uses the bundled Whisper Tiny Hinglish V2 int8 model.',
+  'English uses Moonshine. Hinglish uses Whisper Tiny Hinglish V2 int8.',
+  'We are downloading your models and benchmarking your computer. Yapper will open automatically when everything is ready.',
 ];
 let step = 0, stream, audioContext, analyser, sample, meterTimer, selectedLanguage = 'english';
 function show(index) {
@@ -17,7 +18,7 @@ function show(index) {
   $('description').textContent = descriptions[index];
   $('progress').textContent = `Step ${index + 1} of ${steps.length}`;
   if (index === 3) $('setup-hold-label').textContent = $('shortcut').selectedOptions[0].textContent;
-  $('back').hidden = index === 0;
+  $('back').hidden = index === 0 || index === 6;
   if (steps[index] === 'profile-step') $('setup-name').focus();
 }
 function stopMicrophone() {
@@ -113,15 +114,47 @@ $('finish').onclick = async () => {
   try {
     const microphoneLabel = $('microphones').selectedOptions[0]?.textContent || '';
     stopMicrophone();
-    await new Promise(resolve => setTimeout(resolve, 180));
+    show(6);
     await window.yapper.finishSetup({language:selectedLanguage, displayName:$('setup-name').value.trim(), hotkey:$('shortcut').value, microphoneLabel,
       shortcuts:{hold:[$('shortcut').value],toggle:$('setup-toggle').value === 'none' ? [] : [$('setup-toggle').value],enter:$('setup-enter').value === 'none' ? [] : [$('setup-enter').value]}});
   }
   catch (error) {
+    show(5);
     $('finish-error').textContent = error.message;
     $('finish').disabled = false;
     $('finish').textContent = 'Finish setup';
     $('finish').classList.remove('completing');
   }
 };
+
+function renderPreparation(data) {
+  if (step !== 6) return;
+  const download = data.download;
+  const failed = data.state === 'error' || (data.ready && data.cleanup && data.cleanupStatus === false);
+  const downloading = download?.state === 'downloading';
+  const benchmark = data.benchmarkProgress;
+  $('preparation-title').textContent = failed ? 'Preparation paused' : downloading ? 'Downloading model' : benchmark ? 'Benchmarking your computer' : 'Preparing your models';
+  $('preparation-description').textContent = failed ? 'Retry to finish setup.' : downloading ? 'Keep Yapper open while the model downloads.' : benchmark || (data.ready ? 'Loading the cleanup model…' : 'Loading the speech engine…');
+  $('preparation-model').textContent = download?.name || (data.ready ? 'S1-mini cleanup' : 'Speech engine');
+  const percent = download?.total > 0 ? Math.min(100, download.received / download.total * 100) : null;
+  const bar = $('preparation-bar');
+  if (percent === null) bar.removeAttribute('value');
+  else bar.value = percent;
+  bar.hidden = failed;
+  $('preparation-percent').textContent = percent === null ? '' : `${Math.floor(percent)}%`;
+  const mb = bytes => `${(bytes / 1000000).toFixed(1)} MB`;
+  $('preparation-size').textContent = download ? `${mb(download.received)} / ${download.total ? mb(download.total) : 'Calculating size…'}` : '';
+  const remaining = download?.total && download.speed > 0 ? Math.ceil(Math.max(0, download.total - download.received) / download.speed) : null;
+  const eta = remaining === null ? '' : remaining >= 60 ? ` · ${Math.floor(remaining / 60)}m ${remaining % 60}s left` : ` · ${remaining}s left`;
+  $('preparation-speed').textContent = downloading && download.speed > 0 ? `${mb(download.speed)}/s${eta}` : '';
+  $('preparation-error').textContent = failed ? data.cleanupError || data.error || 'Could not prepare the model.' : '';
+  $('retry-preparation').hidden = !failed;
+}
+
+$('retry-preparation').onclick = () => window.yapper.retrySetup().catch(error => $('preparation-error').textContent = error.message);
+window.yapper.onStatus(renderPreparation);
+if (location.hash === '#preparing') {
+  show(6);
+  window.yapper.snapshot().then(renderPreparation);
+}
 window.addEventListener('pagehide', stopMicrophone);

@@ -19,8 +19,31 @@ let correctionsSignature = '';
 let previousEngineState = null;
 let engineStateTimer;
 
+function renderDownload(data) {
+  const download = data.download;
+  const card = document.getElementById('download-progress');
+  const startup = document.getElementById('startup-progress');
+  card.hidden = !download;
+  startup.hidden = !!download || data.ready || data.state === 'error';
+  startup.textContent = data.benchmarkProgress || 'Preparing your speech engine…';
+  if (!download) return;
+  const mb = bytes => `${(bytes / 1000000).toFixed(1)} MB`;
+  const percent = download.total > 0 ? Math.min(100, download.received / download.total * 100) : null;
+  const failed = download.state === 'failed';
+  document.getElementById('download-name').textContent = `${failed ? 'Download failed' : 'Downloading'} · ${download.name}`;
+  document.getElementById('download-percent').textContent = percent === null ? '' : `${Math.floor(percent)}%`;
+  const bar = document.getElementById('download-bar');
+  if (percent === null) bar.removeAttribute('value');
+  else bar.value = percent;
+  document.getElementById('download-size').textContent = `${mb(download.received)} / ${download.total ? mb(download.total) : 'Calculating size…'}`;
+  const remaining = download.total && download.speed > 0 ? Math.ceil(Math.max(0, download.total - download.received) / download.speed) : null;
+  const eta = remaining === null ? '' : remaining >= 60 ? ` · ${Math.floor(remaining / 60)}m ${remaining % 60}s left` : ` · ${remaining}s left`;
+  document.getElementById('download-speed').textContent = failed ? 'Check your connection and retry.' : download.speed > 0 ? `${mb(download.speed)}/s${eta}` : 'Connecting…';
+}
+
 function render(data) {
   current = data;
+  renderDownload(data);
   language.value = data.language || 'english';
   language.disabled = !['idle', 'done', 'copied', 'error'].includes(data.state);
   const badge = document.getElementById('status');

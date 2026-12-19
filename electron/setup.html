@@ -12,7 +12,7 @@
     <aside>
       <div class="brand"><img src="../assets/yapper-custom-icon.ico" alt=""><span>Yapper</span></div>
       <div class="intro">
-        <div class="step-caption"><span class="step-line"></span><small id="progress">Step 1 of 6</small></div>
+        <div class="step-caption"><span class="step-line"></span><small id="progress">Step 1 of 7</small></div>
         <button id="back" hidden>← Back</button>
         <h1 id="title">Allow microphone access</h1>
         <p id="description">Yapper needs your microphone to transcribe speech. Audio stays on your computer.</p>
@@ -67,6 +67,17 @@
           <h2>What is your preferred language?</h2><p>Choose the speech engine that fits how you speak. You can change this later in Settings.</p>
           <div class="choices"><button data-language="english" class="selected"><strong>English</strong><small>Moonshine Streaming Medium Q8</small></button><button data-language="hinglish"><strong>Hinglish</strong><small>Whisper Tiny Hinglish V2 int8</small></button></div>
           <div class="panel-actions"><button id="finish" class="primary">Finish setup <span aria-hidden="true">→</span></button></div><p id="finish-error" class="error" role="alert"></p>
+        </div>
+        <div id="preparation-step" class="panel" hidden>
+          <h2 id="preparation-title">Preparing your models</h2>
+          <p id="preparation-description" role="status">Connecting to the speech engine…</p>
+          <div class="preparation-progress">
+            <div class="preparation-row"><strong id="preparation-model">Speech engine</strong><span id="preparation-percent"></span></div>
+            <progress id="preparation-bar" max="100" aria-label="Preparation progress"></progress>
+            <div class="preparation-row preparation-details"><span id="preparation-size"></span><span id="preparation-speed"></span></div>
+          </div>
+          <p id="preparation-error" class="error" role="alert"></p>
+          <div class="panel-actions"><button id="retry-preparation" class="primary" hidden>Retry</button></div>
         </div>
         <div class="stage-footnote">Yapper runs on this computer. Your words stay yours.</div>
       </div>

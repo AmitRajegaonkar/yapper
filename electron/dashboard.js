@@ -366,6 +366,13 @@ setInterval(()=>{if(today!==ago(0)){today=ago(0);refresh()}},60000);
 refresh();
 
 const displayName = $('displayName');
+api.onSettingsRestored(async () => {
+  nameEdited = false;
+  displayName.value = await api.profileName() || '';
+  localStorage.setItem('displayName', displayName.value);
+  personalize();
+  await refresh();
+});
 function personalize(){
   const name=displayName.value.trim().toLowerCase().replace(/(^|[\s-])\p{L}/gu, match => match.toUpperCase());
   document.querySelector('#home h1').textContent=name?'Welcome back, '+name:'Welcome back';

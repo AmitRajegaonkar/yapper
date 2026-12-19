@@ -6,4 +6,4 @@ Run `npm run build` to generate the static React site in `dist/`. Run `node chec
 
 For Vercel, import the repository and set the root directory to `landing` with the Other framework preset. The included vercel.json sets the build command and output directory.
 
-Replace the four hash values in `links` at the top of app.jsx with the final URLs. Hashes open temporary notices. Update the setup FAQ when an installer ships. Confirm web embedding rights for the two desktop fonts before publishing.
+The download and GitHub links are configured in `app.jsx`. Contact and privacy links currently open temporary notices. Confirm web embedding rights for the two desktop fonts before publishing.

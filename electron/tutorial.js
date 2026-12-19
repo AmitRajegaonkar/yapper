@@ -98,6 +98,7 @@
   window.yapper.onStatus(status => {
     engine = status;
     if (dialog.open) render();
+    else if (status.ready) window.yapper.tutorialPending().then(pending => { if (pending) return open(); }).catch(console.error);
   });
   window.yapper.tutorialPending().then(pending => { if (pending) return open(); }).catch(console.error);
 })();

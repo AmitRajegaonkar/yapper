@@ -31,6 +31,8 @@ class Commands(QObject):
 
 
 def main() -> None:
+    from .download import set_progress_reporter
+    set_progress_reporter(lambda **fields: emit("download_progress", **fields))
     cfg = Config.load()
     if cfg.benchmark_pending:
         from .benchmark import configure

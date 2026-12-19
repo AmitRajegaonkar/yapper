@@ -1,7 +1,7 @@
 import {useState,useRef} from 'react'
 import {ArrowDown, AudioLines, BookOpen, CalendarDays, ChartNoAxesColumn, ClipboardPaste, Copy, Flame, House, Languages, LockKeyhole, Menu, Mic, PenLine, Plus, Search, Settings, Sparkles, Trash2, X, Gauge, Keyboard, MousePointer2} from 'lucide-react'
 
-const links = {download:'#download', github:'#github', contact:'#contact', privacy:'#privacy'}
+const links = {download:'https://github.com/AmitRajegaonkar/yapper/releases/download/version_1.1/Yapper-Setup.exe', github:'https://github.com/AmitRajegaonkar/yapper', contact:'#contact', privacy:'#privacy'}
 const nav = [['Features','features'],['How it works','how'],['FAQ','faq']]
 const features = [
   [LockKeyhole,'Private by design','Speech recognition runs on your PC. Once your models are installed, you can dictate offline and your audio stays on your device.'],
@@ -18,7 +18,7 @@ const steps = [
 ]
 const questions = [
   ['Is Yapper free?','Yes. Yapper is open source under the MIT license. There’s no subscription or per-minute charge.'],
-  ['What do I need to get started?','You’ll need a Windows PC, a microphone and an internet connection for initial setup. The current source build uses Python 3.9–3.13 and Node.js with npm. The setup wizard helps you choose a language, microphone and shortcut.'],
+  ['What do I need to get started?','You’ll need a Windows PC, a microphone and an internet connection for initial setup. Download the Windows installer and follow the setup wizard to choose a language, microphone and shortcut.'],
   ['Can I use Yapper without the internet?','Yes. Download your speech model and any optional cleanup model first. Both transcription and cleanup then run on your PC.'],
   ['How does Hinglish work?','Choose Hinglish in Settings to use Whisper Tiny. You can mix Hindi and English in one sentence and get text like “Kal meeting at three hai.” English mode uses Moonshine.'],
   ['What happens if an app won’t accept the text?','Yapper puts the transcript on your clipboard and shows a card with a Copy button. You can also copy the last transcript from the tray menu.'],

@@ -20,6 +20,12 @@
 <button id="dateButton" data-icon="calendar" aria-label="Filter dictations by date"></button><input type="date" id="date" aria-label="Filter dictations by date"></div>
 <button class="avatar" data-page="general" title="Settings">Y</button>
 </header>
+<section id="download-progress" class="download-card" hidden aria-label="Model download progress">
+  <div class="row"><strong id="download-name"></strong><span id="download-percent"></span></div>
+  <progress id="download-bar" max="100" aria-label="Download completion"></progress>
+  <div class="row download-details"><span id="download-size"></span><span id="download-speed"></span></div>
+</section>
+<div id="startup-progress" class="download-card" hidden role="status"></div>
 <div id="page-scroll" class="page-scroll">
 <div id="error" role="alert"></div><div id="notice" role="status"></div>
 <section id="home">
@@ -82,7 +88,7 @@
 <div id="privacy" hidden><section class="card"><h2>Local history</h2>
 <label>Save new dictations on this computer<input type="checkbox" id="save"></label>
 <p>History includes text, time and duration. Audio is not saved. Insights use saved entries only.</p>
-<button id="clear">Delete all history</button></section><section class="card"><h2>History backup</h2><p>Export your dictations and Insights data to a SQLite file before upgrading. Import a backup to add its dictations to this installation; existing entries are kept and duplicates are skipped.</p><div class="row"><button id="history-export">Export database</button><button id="history-import">Import database</button></div></section></div>
+<button id="clear">Delete all history</button></section><section class="card"><h2>Backup and restore</h2><p>Export dictations, Insights data, dictionary, snippets, and settings to a SQLite file. Import merges dictations and restores settings. Model files are downloaded separately.</p><div class="row"><button id="history-export">Export backup</button><button id="history-import">Import backup</button></div></section></div>
 <div id="writing" hidden>
     <section class="card" id="english-cleanup"><div class="row"><div><h2>Clean up dictation</h2><p>S1-mini by Superwhisper (Q4_K_M) normalizes English dictation locally. The model stays loaded while enabled.</p><p id="cleanup-status" style="margin-top:8px"></p></div><input type="checkbox" id="cleanup" aria-label="Clean up dictation"></div><label for="cleanup-device">Cleanup compute device</label><select id="cleanup-device"><option value="cpu">CPU</option><option value="gpu">GPU preferred (Vulkan)</option></select><p style="margin-top:8px">GPU mode downloads the Vulkan runtime once and falls back to CPU if unavailable. Changing this restarts the engine.</p></section>
     <p id="hinglish-cleanup-note" hidden>Hinglish dictation uses speech recognition and your personal dictionary.</p>

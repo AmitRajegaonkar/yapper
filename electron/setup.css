@@ -34,7 +34,7 @@ button:disabled{opacity:.5;cursor:default}
 .stage-eyebrow{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:11px;letter-spacing:.12em;text-transform:uppercase;margin:0 4px 14px}
 .stage-eyebrow span{color:var(--coral);font-size:19px;line-height:1}
 .panel{width:100%;padding:28px;border:1px solid #3b3b3b;border-radius:20px;background:#1c1c1cf2;box-shadow:0 24px 56px #0006;animation:panel-in 180ms cubic-bezier(.23,1,.32,1) both}
-.panel[hidden],button[hidden]{display:none}
+.panel[hidden],button[hidden],progress[hidden]{display:none}
 .panel-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:11px;background:#ff60451c;color:var(--coral);font-size:23px;margin-bottom:22px}
 .panel>p{font-size:13px;max-width:54ch}
 .panel-actions{display:flex;justify-content:flex-end;margin-top:20px}
@@ -69,6 +69,12 @@ kbd.active{background:#35324f;color:var(--text);border-color:var(--violet);box-s
 #setup-hold-label{display:inline-block;padding:5px 10px;background:var(--raised);border:1px solid var(--line);border-radius:7px;color:var(--text);font-size:12px}
 .stage-footnote{color:#888;text-align:center;font-size:11px;margin:16px 0 0}
 #finish.completing{opacity:.68}
+.preparation-progress{padding:16px;background:#121212;border:1px solid var(--line);border-radius:12px}
+.preparation-row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.preparation-details{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.preparation-progress progress{display:block;width:100%;height:9px;margin:14px 0;accent-color:var(--coral);border:0;border-radius:8px;overflow:hidden}
+.preparation-progress progress::-webkit-progress-bar{background:var(--line);border-radius:8px}
+.preparation-progress progress::-webkit-progress-value{background:var(--coral);border-radius:8px;transition:width 180ms ease-out}
 @keyframes panel-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 @media(max-height:600px){.stage{align-items:flex-start}.panel{padding:23px}.stage-inner{margin:auto}.setup-shortcut{padding:8px 0}.setup-shortcut p{margin-bottom:5px}}
 @media(max-width:780px){main{grid-template-columns:minmax(240px,36%) minmax(0,1fr)}aside{padding:22px}.stage{padding:20px}.panel{padding:22px}}

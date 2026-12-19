@@ -15,6 +15,8 @@ $expectedSha256 = 'B5BD28026FACBCA690B9BD546D98E638A1FA9351298DE0896F0D31073C4E7
 New-Item -ItemType Directory -Path $app -Force | Out-Null
 Copy-Item 'electron\node_modules\electron\dist\*' $payload -Recurse -Force
 Move-Item (Join-Path $payload 'electron.exe') (Join-Path $payload 'Yapper.exe')
+Add-Type -Path (Join-Path $project 'packaging\SetExecutableIcon.cs')
+[SetExecutableIcon]::Apply((Join-Path $payload 'Yapper.exe'), (Join-Path $project 'assets\yapper-custom-icon.ico'))
 New-Item -ItemType Directory -Path (Join-Path $app 'electron'), (Join-Path $app 'yapper'), (Join-Path $app 'assets') -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $app 'models') -Force | Out-Null
 Copy-Item 'models\silero_vad_v6.onnx' (Join-Path $app 'models')

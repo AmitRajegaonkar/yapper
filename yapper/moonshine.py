@@ -7,7 +7,7 @@ import threading
 import sys
 from queue import SimpleQueue
 from pathlib import Path
-from urllib.request import urlopen
+from .download import download
 
 from .asr import correct_spelling, _normalize
 from .models import CACHE
@@ -71,20 +71,7 @@ def _runtime_warning(level: int, message: str) -> None:
 
 def model_path() -> Path:
     path = CACHE / FILE
-    if path.is_file() and path.stat().st_size > 290_000_000:
-        return path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(".download")
-    print(f"[yapper] downloading Moonshine Q8 (~296 MB) from {REPO} ...", flush=True)
-    try:
-        with urlopen(URL, timeout=60) as source, temp.open("wb") as output:
-            while block := source.read(1024 * 1024):
-                output.write(block)
-        if temp.stat().st_size < 290_000_000:
-            raise OSError("Moonshine download was incomplete")
-        temp.replace(path)
-    finally:
-        temp.unlink(missing_ok=True)
+    download(URL, path, 290_000_000, "Moonshine Streaming Medium Q8")
     return path
 
 
