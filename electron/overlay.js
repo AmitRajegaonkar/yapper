@@ -11,7 +11,7 @@ const soundEffects = {
 };
 for (const audio of Object.values(soundEffects)) {
   audio.preload = 'auto';
-  audio.volume = 0.7
+  audio.volume = 1
 }
 window.yapper.onSound(name => {
   const audio = soundEffects[name];
