@@ -39,7 +39,7 @@ function playInsights() {
   if (reduceMotion.matches || activePage !== 'insights') return;
   finishInsightMotion();
   const easing = 'cubic-bezier(.23,1,.32,1)';
-  for (const metric of document.querySelectorAll('#stats .metric div, #extra .metric div')) {
+  for (const metric of document.querySelectorAll('#stats .metric div')) {
     const value = metric.getAttribute('aria-label') || metric.textContent;
     metric.setAttribute('aria-label', value);
     metric.replaceChildren(...Array.from(value).map((char, index) => {
@@ -104,6 +104,25 @@ function metrics(id, cards) {
   $(id).innerHTML=cards.map(([name,value,caption,symbol])=>
     '<div class="metric"><span class="row">'+name+icon(symbol)+'</span><div>'+value+'</div><small>'+caption+'</small></div>').join('');
 }
+
+const typingBenchmark = 52;
+function volumeFact(words) {
+  if (words >= 50000) return 'A novel-length writing milestone.';
+  if (words >= 10000) return 'Enough words for a short book.';
+  if (words >= 1500) return 'At least a long magazine article.';
+  if (words >= 500) return 'Enough for a short blog post.';
+  return '';
+}
+function durationLabel(seconds) {
+  if (seconds >= 3600) return (seconds / 3600).toFixed(1) + ' h';
+  if (seconds >= 60) return Math.round(seconds / 60) + ' min';
+  return Math.round(seconds) + ' s';
+}
+function speedFact(wpm) {
+  if (wpm > 78) return `${(wpm / typingBenchmark).toFixed(1)}× study average · above the study's top-10% typing threshold.`;
+  if (wpm >= typingBenchmark) return `${(wpm / typingBenchmark).toFixed(1)}× the study's average keyboard speed.`;
+  return '';
+}
 let days=[];
 function insights() {
   finishInsightMotion();
@@ -120,8 +139,8 @@ function insights() {
   }
   const {words,seconds,clips}=totals;
   const streak=counts.has(ago(0))||counts.has(ago(1)) ? run : 0;
-  const speed=seconds ? num(Math.round(60*words/seconds)) : '—';
-  const time=seconds>=3600 ? (seconds/3600).toFixed(1)+' h' : seconds>=60 ? Math.round(seconds/60)+' min' : Math.round(seconds)+' s';
+  const wpm=seconds ? 60*words/seconds : 0;
+  const speed=seconds ? num(Math.round(wpm)) : '—';
   const cards=[
     ['Words dictated',num(words),'All time','book'],
     ['Dictations',num(clips),num(counts.get(ago(0))||0)+' words today','wave'],
@@ -129,8 +148,23 @@ function insights() {
     ['Dictation speed',speed,'Words per minute','chart']
   ];
   metrics('summary',cards);
-  metrics('stats',[cards[2],['Longest streak',best+(best===1?' day':' days'),'Personal best','calendar'],cards[0],cards[3]]);
-  metrics('extra',[cards[1],['Recording time',time,'All saved clips','clock'],['Active days',num(days.length),'All time','calendar'],['Average length',clips?num(Math.round(words/clips)):'—','Words per dictation','pen']]);
+  metrics('stats',[cards[2],cards[0],cards[1],cards[3]]);
+  const savedSeconds = words / typingBenchmark * 60 - seconds;
+  const facts = [];
+  const pace = seconds && words >= 50 ? speedFact(wpm) : '';
+  if (pace) facts.push(['chart', pace]);
+  if (words >= 50 && seconds && savedSeconds >= 60) facts.push(['clock', `About ${durationLabel(savedSeconds)} of typing time saved.`]);
+  if (words) facts.push(['book', volumeFact(words) || `About ${num(words * 5)} keystrokes spared.`]);
+  $('recap').hidden = !facts.length;
+  $('recap-facts').replaceChildren(...facts.map(([symbol, text]) => {
+    const item = document.createElement('div');
+    item.className = 'recap-fact';
+    item.innerHTML = icon(symbol);
+    const copy = document.createElement('span');
+    copy.textContent = text;
+    item.append(copy);
+    return item;
+  }));
   const series=Array.from({length:112},(_,i)=>{const day=ago(111-i);return {day,n:counts.get(day)||0}});
   const heatLevel=n=>n===0 ? 0 : n<=200 ? 1 : n<=450 ? 2 : n<900 ? 3 : 4;
   const months = $('heat-months'); months.replaceChildren();

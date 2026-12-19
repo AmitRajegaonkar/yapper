@@ -14,6 +14,7 @@ import zipfile
 from pathlib import Path
 
 from .models import CACHE
+from .list_format import validate_and_number
 
 MODEL_NAME = "s1-mini-q4_k_m.gguf"
 MODEL = CACHE / MODEL_NAME
@@ -192,7 +193,10 @@ class Cleanup:
         if result.get("truncated") or result.get("stopped_limit"):
             return text
         # An empty reply is valid for filler-only speech.
-        return result["content"].strip()
+        proposed = result["content"].strip()
+        if structure == "lists":
+            return validate_and_number(text, proposed)
+        return proposed
 
     def close(self) -> None:
         with self._lock:
@@ -266,6 +270,7 @@ class StreamingCleanup:
                         # Lists, email formatting and repairs need the complete raw transcript.
                         independent = (
                             suffix and previous_clean and self.settings['context'] == 'general'
+                            and '\n' not in previous_clean
                             and previous_raw.rstrip().endswith(('.', '!', '?'))
                             and re.match(r"(?:I|we|you|he|she|they|it|the|this|that)\s", suffix, re.I)
                             and not re.search(r"\b(?:sorry|actually|rather|instead|wait|correction|first|second|third|next|finally|items|steps|things|and|or|also|then)\b|[,;:]", previous_sentence + " " + suffix, re.I)

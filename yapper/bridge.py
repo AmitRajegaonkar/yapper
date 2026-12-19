@@ -125,7 +125,7 @@ def main() -> None:
             elif name == "tone":
                 tone = command.get("tone")
                 structure = command.get("structure", cfg.cleanup_structure)
-                context = command.get("context", cfg.cleanup_context)
+                context = "general"
                 if tone not in STYLINGS or structure not in STRUCTURES or context not in CONTEXTS:
                     raise ValueError("Invalid writing style settings")
                 cfg.cleanup_tone = tone
@@ -199,7 +199,7 @@ def main() -> None:
                 sample = command.get("text")
                 chosen_tone = command.get("tone", cfg.cleanup_tone)
                 structure = command.get("structure", cfg.cleanup_structure)
-                context = command.get("context", cfg.cleanup_context)
+                context = "general"
                 if not isinstance(sample, str) or not sample.strip() or len(sample) > 400:
                     raise ValueError("preview text must be 1 to 400 characters")
                 if chosen_tone not in STYLINGS or structure not in STRUCTURES or context not in CONTEXTS:

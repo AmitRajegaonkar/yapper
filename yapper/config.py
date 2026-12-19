@@ -102,8 +102,7 @@ class Config:
             cfg.cleanup_tone = "semi-formal"
         if cfg.cleanup_structure not in ("prose", "lists"):
             cfg.cleanup_structure = "lists"
-        if cfg.cleanup_context not in ("general", "email"):
-            cfg.cleanup_context = "general"
+        cfg.cleanup_context = "general"
         if cfg.cleanup_device not in ("cpu", "gpu"):
             cfg.cleanup_device = "cpu"
         if cfg.model.startswith("local-"):

@@ -3,16 +3,12 @@ const shortcutsDialog = document.getElementById('shortcuts-dialog');
 const cleanup = document.getElementById('cleanup');
 const tone = document.getElementById('tone');
 const structure = document.getElementById('cleanup-structure');
-const context = document.getElementById('cleanup-context');
 const computeDevice = document.getElementById('compute-device');
 const cleanupDevice = document.getElementById('cleanup-device');
 const speechModel = document.getElementById('speech-model');
 const chooseModel = document.getElementById('choose-model');
 const modelPath = document.getElementById('model-path');
 const language = document.getElementById('language');
-const previewInput = document.getElementById('preview-input');
-const previewButton = document.getElementById('preview-button');
-const previewOutput = document.getElementById('preview-output');
 const postroll = document.getElementById('postroll');
 const vocabulary = document.getElementById('vocabulary');
 const corrections = document.getElementById('corrections');
@@ -61,13 +57,8 @@ function render(data) {
   document.getElementById('hinglish-cleanup-note').hidden = available;
   tone.value = data.tone || 'semi-formal';
   structure.value = data.structure || 'lists';
-  context.value = data.context || 'general';
   computeDevice.value = data.deviceSetting === 'cpu' ? 'cpu' : 'gpu';
   computeDevice.disabled = !['idle', 'done', 'copied', 'error'].includes(data.state);
-  previewOutput.textContent = data.previewState === 'running' ? 'Running S1-mini by Superwhisper locally…' :
-    data.previewState === 'error' ? `Preview failed: ${data.previewError}` :
-    data.previewState === 'done' ? data.preview : 'Choose a tone and preview the result.';
-  previewButton.disabled = data.previewState === 'running';
   renderShortcuts(data);
   postroll.value = String(data.postroll ?? 0.4);
   const nextVocabulary = JSON.stringify([data.vocabulary || [], data.spelling || {}]);
@@ -238,8 +229,8 @@ window.addEventListener('blur', endCapture);
 
 postroll.addEventListener('change', () => window.yapper.command({ command: 'postroll', seconds: Number(postroll.value) }));
 cleanup.addEventListener('change', () => window.yapper.command({ command: 'cleanup', enabled: cleanup.checked }));
-for (const control of [tone, structure, context]) {
-  control.addEventListener('change', () => window.yapper.command({command:'tone', tone:tone.value, structure:structure.value, context:context.value}));
+for (const control of [tone, structure]) {
+  control.addEventListener('change', () => window.yapper.command({command:'tone', tone:tone.value, structure:structure.value, context:'general'}));
 }
 computeDevice.addEventListener('change', () => window.yapper.command({ command: 'device', mode: computeDevice.value }));
 cleanupDevice.addEventListener('change', () => window.yapper.command({ command: 'cleanup_device', mode: cleanupDevice.value }));
@@ -254,9 +245,6 @@ speechModel.addEventListener('change', () => {
   else window.yapper.command({ command: 'model', model: speechModel.value });
 });
 chooseModel.addEventListener('click', () => selectLocalModel(speechModel.value));
-previewButton.addEventListener('click', () => {
-  window.yapper.command({ command: 'cleanup_preview', text: previewInput.value, tone: tone.value, structure: structure.value, context: context.value });
-});
 document.getElementById('save-vocabulary').addEventListener('click', () => {
   const terms = vocabulary.value.split(/\r?\n/).map(term => term.trim()).filter(Boolean);
   window.yapper.command({ command: 'vocabulary', terms });
