@@ -19,4 +19,4 @@ dist/
 Thumbs.db
 
 # Model weights are downloaded on first use and should not be committed.
-# Other models download to ~/.yapper/models/ on first use - never int repoo the
+/models/s1-mini-q4_k_m.gguf
