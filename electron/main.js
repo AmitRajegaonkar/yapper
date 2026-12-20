@@ -84,6 +84,10 @@ function handleEvent(event) {
     case 'ready':
       status = { ...status, ready: event.ok, model: event.model, language: ['tiny', 'base'].includes(event.model) ? 'hinglish' : 'english', modelPath: event.model_path || null, device: event.device || '', deviceSetting: event.device_setting || 'auto', hotkey: event.hotkey, handsfreeHotkey: event.handsfree_hotkey || 'none', shortcuts: event.shortcuts, shortcutCapture:false, postroll: event.postroll, cleanup: event.cleanup, cleanupAvailable: event.cleanup_available, tone: event.tone, structure: event.structure, context: event.context, vocabulary: event.vocabulary, corrections: event.corrections, spelling: event.spelling || {}, state: event.ok ? 'idle' : 'error', error: event.error || '' };
       status.cleanupDevice = event.cleanup_device || 'cpu';
+      status.developerMode = event.developer_mode;
+      status.developerWorkspace = event.developer_workspace;
+      status.developerTerms = event.developer_terms;
+      status.voiceSend = event.voice_send_enabled;
       status.benchmarkProgress = '';
       status.cleanupStatus = null;
       status.cleanupBackend = '';
@@ -147,6 +151,9 @@ function handleEvent(event) {
       break;
     case 'vocabulary': status.vocabulary = event.terms; status.error = ''; break;
     case 'spelling': status.spelling = event.rules; status.error = ''; break;
+    case 'developer': status.developerMode = event.enabled; status.developerWorkspace = event.workspace; status.developerTerms = event.terms; status.error = ''; break;
+    case 'voice_send': status.voiceSend = event.enabled; status.error = ''; break;
+    case 'local_api': status.localApi = {enabled:event.enabled,running:event.running,url:event.url,token:event.token,error:event.error}; break;
     case 'corrections': status.corrections = event.rules; status.error = ''; break;
     case 'shortcuts': status.shortcuts = event.bindings; status.hotkey = event.key; status.error = ''; break;
     case 'shortcut_capture': status.shortcutCapture = event.active; status.error = ''; break;
@@ -685,6 +692,11 @@ ipcMain.handle('setup:retry', (event) => {
     startBridge();
   }
 });
+ipcMain.handle('yapper:choose-workspace', async (event) => {
+  if (event.sender !== settings?.webContents) throw Error('Invalid window');
+  const selection = await dialog.showOpenDialog(settings, {title:'Choose developer workspace', properties:['openDirectory']});
+  return selection.canceled ? null : selection.filePaths[0];
+});
 ipcMain.handle('yapper:choose-model', async (event, model) => {
   if (event.sender !== settings?.webContents) throw Error('Invalid window');
   if (!['local-moonshine', 'local-whisper-gguf', 'local-whisper-ct2'].includes(model)) throw Error('Unsupported model type');
@@ -802,7 +814,7 @@ ipcMain.on('yapper:dismiss-transcript', () => {
   if (transcriptCard && !transcriptCard.isDestroyed()) transcriptCard.hide();
 });
 ipcMain.on('yapper:command', (_event, command) => {
-  if (!command || !['microphones', 'microphone', 'cleanup', 'cleanup_device', 'tone', 'device', 'model', 'language', 'postroll', 'cleanup_preview', 'vocabulary', 'corrections', 'spelling', 'learn_spelling', 'hotkey', 'handsfree_hotkey', 'shortcuts', 'shortcut_capture'].includes(command.command)) return;
+  if (!command || !['microphones', 'microphone', 'cleanup', 'cleanup_device', 'tone', 'device', 'model', 'language', 'postroll', 'cleanup_preview', 'vocabulary', 'corrections', 'spelling', 'learn_spelling', 'hotkey', 'handsfree_hotkey', 'shortcuts', 'shortcut_capture', 'developer', 'voice_send', 'local_api'].includes(command.command)) return;
   if (command.command === 'cleanup_preview') {
     status.previewState = 'running';
     status.preview = '';

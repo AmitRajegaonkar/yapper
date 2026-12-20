@@ -45,6 +45,12 @@ class Config:
     corrections: dict[str, str] = field(default_factory=dict)
     spelling: dict[str, str] = field(default_factory=dict)
     vocabulary: list[str] = field(default_factory=list)
+    developer_mode: bool = False
+    voice_send_enabled: bool = False
+    api_enabled: bool = False
+    api_token: str = ""
+    developer_workspace: str | None = None
+    developer_terms: dict | None = None  # None uses the bundled terminology pack
     cleanup_enabled: bool = True
     cleanup_device: str = "cpu"
     benchmark_pending: bool = False
@@ -103,6 +109,19 @@ class Config:
         if cfg.cleanup_structure not in ("prose", "lists"):
             cfg.cleanup_structure = "lists"
         cfg.cleanup_context = "general"
+        from .developer import normalize_pack
+        if cfg.developer_terms is not None:
+            try:
+                cfg.developer_terms = normalize_pack(cfg.developer_terms)
+            except ValueError:
+                cfg.developer_terms = None
+        cfg.developer_mode = cfg.developer_mode is True
+        cfg.voice_send_enabled = cfg.voice_send_enabled is True
+        cfg.api_enabled = cfg.api_enabled is True
+        if not isinstance(cfg.api_token, str) or len(cfg.api_token) < 32:
+            cfg.api_token = ""
+        if not isinstance(cfg.developer_workspace, str):
+            cfg.developer_workspace = None
         if cfg.cleanup_device not in ("cpu", "gpu"):
             cfg.cleanup_device = "cpu"
         if cfg.model.startswith("local-"):

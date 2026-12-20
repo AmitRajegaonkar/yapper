@@ -16,6 +16,8 @@ from . import asr
 from .config import Config, validate_local_model
 from .cleanup import STYLINGS, STRUCTURES, CONTEXTS
 from .controller import Controller
+from .developer import DEFAULT_TERMS, normalize_pack
+from .local_api import LocalSpeechAPI, HOST as API_HOST, PORT as API_PORT
 from .hotkey import HotkeyListener, resolve_key, shortcuts_from_config, validate_shortcuts
 
 _EMIT_LOCK = threading.Lock()
@@ -49,8 +51,14 @@ def main() -> None:
                             controller.cancel_recording, bindings=shortcuts_from_config(cfg))
     commands = Commands()
     state = "loading"
+    local_api = LocalSpeechAPI(controller, lambda: state)
+
+    def report_api(error=""):
+        emit("local_api", enabled=cfg.api_enabled, running=local_api.server is not None,
+             url=f"http://{API_HOST}:{API_PORT}", token=cfg.api_token if cfg.api_enabled else "", error=error)
 
     def shutdown() -> None:
+        local_api.stop()
         hotkey.stop()
         controller.recorder.close()
         controller.cleanup.close()
@@ -66,7 +74,11 @@ def main() -> None:
              cleanup=cfg.use_cleanup, cleanup_available=cfg.cleanup_available, cleanup_device=cfg.cleanup_device, tone=cfg.cleanup_tone,
              structure=cfg.cleanup_structure, context=cfg.cleanup_context,
              vocabulary=cfg.vocabulary, corrections=cfg.corrections, spelling=cfg.spelling,
+             developer_mode=cfg.developer_mode, developer_workspace=cfg.developer_workspace,
+             developer_terms=DEFAULT_TERMS if cfg.developer_terms is None else cfg.developer_terms,
+             voice_send_enabled=cfg.voice_send_enabled,
              error=controller.last_error if not ok else "")
+        report_api()
 
     def update_meter() -> None:
         levels = controller.recorder.meter_levels()
@@ -218,6 +230,41 @@ def main() -> None:
                         if not cfg.use_cleanup:
                             controller.cleanup.close()
                 threading.Thread(target=preview, daemon=True).start()
+            elif name == "local_api":
+                enabled = command.get("enabled")
+                if not isinstance(enabled, bool):
+                    raise ValueError("Choose whether the local API is enabled")
+                cfg.api_enabled = enabled
+                try:
+                    if enabled:
+                        local_api.start()
+                    else:
+                        local_api.stop()
+                    cfg.save("api_enabled")
+                    report_api()
+                except OSError as exc:
+                    cfg.api_enabled = False
+                    cfg.save("api_enabled")
+                    report_api(f"Could not start local API: {exc}")
+            elif name == "voice_send":
+                enabled = command.get("enabled")
+                if not isinstance(enabled, bool):
+                    raise ValueError("Choose whether spoken Send is enabled")
+                cfg.voice_send_enabled = enabled
+                cfg.save("voice_send_enabled")
+                emit("voice_send", enabled=enabled)
+            elif name == "developer":
+                from pathlib import Path
+                enabled = command.get("enabled")
+                workspace = command.get("workspace")
+                terms = normalize_pack(command.get("terms"))
+                if not isinstance(enabled, bool) or (workspace is not None and (not isinstance(workspace, str) or (workspace != cfg.developer_workspace and not Path(workspace).is_dir()))):
+                    raise ValueError("Choose an existing workspace folder")
+                cfg.developer_mode = enabled
+                cfg.developer_workspace = str(Path(workspace).resolve()) if workspace else None
+                cfg.developer_terms = terms
+                cfg.save("developer_mode", "developer_workspace", "developer_terms")
+                emit("developer", enabled=enabled, workspace=cfg.developer_workspace, terms=terms)
             elif name == "vocabulary":
                 terms = command.get("terms")
                 if not isinstance(terms, list) or len(terms) > 20 or any(
@@ -320,6 +367,13 @@ def main() -> None:
 
     threading.Thread(target=read_commands, daemon=True).start()
     emit("state", state="loading")
+    if cfg.api_enabled:
+        try:
+            local_api.start()
+        except OSError as exc:
+            cfg.api_enabled = False
+            cfg.save("api_enabled")
+            report_api(f"Could not start local API: {exc}")
     controller.load_models()
     app.exec()
 

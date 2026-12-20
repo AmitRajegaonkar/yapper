@@ -18,6 +18,17 @@ let vocabularySignature = '';
 let correctionsSignature = '';
 let previousEngineState = null;
 let engineStateTimer;
+let developerSignature = '';
+
+function saveDeveloper(workspace = current.developerWorkspace || null) {
+  try {
+    const terms = JSON.parse(document.getElementById('developer-terms').value);
+    document.getElementById('developer-error').textContent = '';
+    window.yapper.command({command:'developer', enabled:document.getElementById('developer-mode').checked, workspace, terms});
+  } catch (error) {
+    document.getElementById('developer-error').textContent = error.message;
+  }
+}
 
 function renderDownload(data) {
   const download = data.download;
@@ -43,6 +54,22 @@ function renderDownload(data) {
 
 function render(data) {
   current = data;
+  const localApi = data.localApi || {};
+  document.getElementById('local-api').checked = !!localApi.enabled;
+  document.getElementById('local-api-details').hidden = !localApi.enabled;
+  document.getElementById('local-api-url').value = localApi.url || '';
+  document.getElementById('local-api-key').value = localApi.token || '';
+  document.getElementById('local-api-status').textContent = localApi.error || (localApi.running ? 'Listening on this PC' : 'Off');
+  document.getElementById('voice-send').checked = !!data.voiceSend;
+  if (data.developerTerms) {
+    const signature = JSON.stringify(data.developerTerms);
+    if (signature !== developerSignature) {
+      developerSignature = signature;
+      document.getElementById('developer-terms').value = JSON.stringify(data.developerTerms, null, 2);
+    }
+    document.getElementById('developer-mode').checked = !!data.developerMode;
+    document.getElementById('developer-workspace').textContent = data.developerWorkspace || 'No folder selected';
+  }
   renderDownload(data);
   language.value = data.language || 'english';
   language.disabled = !['idle', 'done', 'copied', 'error'].includes(data.state);
@@ -268,6 +295,15 @@ speechModel.addEventListener('change', () => {
   else window.yapper.command({ command: 'model', model: speechModel.value });
 });
 chooseModel.addEventListener('click', () => selectLocalModel(speechModel.value));
+document.getElementById('voice-send').onchange = event => window.yapper.command({command:'voice_send', enabled:event.target.checked});
+document.getElementById('local-api').onchange = event => window.yapper.command({command:'local_api', enabled:event.target.checked});
+document.getElementById('developer-mode').onchange = () => saveDeveloper();
+document.getElementById('choose-workspace').onclick = async () => {
+  const folder = await window.yapper.chooseWorkspace();
+  if (folder) saveDeveloper(folder);
+};
+document.getElementById('clear-workspace').onclick = () => saveDeveloper(null);
+document.getElementById('save-developer-terms').onclick = () => saveDeveloper();
 document.getElementById('save-vocabulary').addEventListener('click', () => {
   const terms = vocabulary.value.split(/\r?\n/).map(term => term.trim()).filter(Boolean);
   window.yapper.command({ command: 'vocabulary', terms });

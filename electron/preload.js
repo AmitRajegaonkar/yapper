@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('yapper', {
   onTutorialBarOpened: callback => ipcRenderer.on('tutorial:bar-opened', callback),
   profileName: value => ipcRenderer.invoke('yapper:profile-name', value),
   chooseModel: model => ipcRenderer.invoke('yapper:choose-model', model),
+  chooseWorkspace: () => ipcRenderer.invoke('yapper:choose-workspace'),
   command: (value) => ipcRenderer.send('yapper:command', value),
   onStatus: (callback) => {
     const listener = (_event, value) => callback(value);

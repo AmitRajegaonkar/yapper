@@ -13,14 +13,16 @@ import numpy as np
 from PySide6.QtCore import QObject, QMimeData, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 
-from .paste import foreground_window, focused_control, send_ctrl_v
+from .paste import foreground_window, focused_control, send_ctrl_v, send_enter, selected_text, send_format_key
 from .cleanup import Cleanup, StreamingCleanup
 from .recorder import Recorder
 
 
 class Controller(QObject):
     sig_state = Signal(str)     # loading/idle/listening/processing/done/error
-    sig_paste = Signal(str, object, int, float)
+    sig_paste = Signal(str, object, int, float, bool)
+    sig_edit = Signal(str, object, int)
+    sig_edit_result = Signal(str, str, object, int, str)
     sig_transcript = Signal(str, bool, str, float)
     sig_ready = Signal(bool)
     sig_cleanup_ready = Signal(bool, str)
@@ -49,7 +51,10 @@ class Controller(QObject):
             self._mouse_listener.start()
         self._clipboard_generation = 0
         self._mic_lock = threading.RLock()
+        self._offline_inference_lock = threading.Lock()
         self.sig_paste.connect(self._do_paste)
+        self.sig_edit.connect(self._edit_selection)
+        self.sig_edit_result.connect(self._replace_selection)
         threading.Thread(target=self._process, daemon=True).start()
 
     def _on_mouse_click(self, x, y, button, pressed):
@@ -199,6 +204,15 @@ class Controller(QObject):
                 self.sig_ready.emit(True)
             return True
 
+    def transcribe_audio(self, audio, *, wait: bool = True) -> str:
+        """Reuse the loaded engine and serialize completed-recording inference."""
+        if not self._offline_inference_lock.acquire(blocking=wait):
+            raise BlockingIOError("Transcription engine is busy")
+        try:
+            return self.asr.transcribe(audio)
+        finally:
+            self._offline_inference_lock.release()
+
     def _process(self) -> None:
         while True:
             audio, session, live_stream, released_at, target_window = self._clips.get()
@@ -209,11 +223,27 @@ class Controller(QObject):
                         text = live_stream.result()
                     except Exception as e:
                         print(f"[yapper] streaming failed; retrying completed clip: {e}", flush=True)
-                        text = self.asr.transcribe(audio)
+                        text = self.transcribe_audio(audio)
                 else:
-                    text = self.asr.transcribe(audio)
+                    text = self.transcribe_audio(audio)
+                send_requested = False
+                if self.cfg.voice_send_enabled:
+                    from .voice_commands import split_send_command, selected_command
+                    edit = selected_command(text)
+                    if edit:
+                        if normalizer is not None:
+                            normalizer.cancel()
+                        self.sig_edit.emit(edit, target_window, session)
+                        continue
+                    text, send_requested = split_send_command(text)
+                    if send_requested:
+                        if normalizer is not None:
+                            normalizer.cancel()
+                        self.sig_paste.emit("", target_window, session, 0.0, True)
+                        continue
                 from .asr import correct_words, correct_spelling
                 text = correct_spelling(text, self.cfg.spelling)
+                raw_text = text
                 cleanup_seconds = 0.0
                 cleanup_wait = 0.0
                 if normalizer is not None:
@@ -233,11 +263,15 @@ class Controller(QObject):
                         print(f"[yapper] cleanup failed; using raw transcript: {e}", flush=True)
                     cleanup_seconds = time.perf_counter() - started
                     cleanup_wait = cleanup_seconds
+                if self.cfg.developer_mode:
+                    from .developer import DEFAULT_TERMS, finalize
+                    pack = DEFAULT_TERMS if self.cfg.developer_terms is None else self.cfg.developer_terms
+                    text = finalize(raw_text, text, pack, self.cfg.developer_workspace)
                 if text:
                     text = correct_spelling(text, self.cfg.spelling)
                     text = correct_words(text, self.cfg.corrections)
                     self.sig_paste.emit(text.rstrip() + " " if self.cfg.trailing_space else text,
-                                        target_window, session, audio.size / self.cfg.sample_rate)
+                                        target_window, session, audio.size / self.cfg.sample_rate, False)
                 if released_at is not None:
                     elapsed = time.perf_counter() - released_at
                     metrics = {"audio_s": round(audio.size / self.cfg.sample_rate, 2),
@@ -279,12 +313,109 @@ class Controller(QObject):
                 self.sig_cleanup_ready.emit(False, str(e))
         threading.Thread(target=_run, daemon=True).start()
 
-    def _do_paste(self, text: str, target, session: int, seconds: float) -> None:
+    def _selection_target_valid(self, target, session):
+        window, control, click_time = target
+        return (session == self._session and not self.recorder.recording and
+                self.cfg.voice_send_enabled and self.cfg.auto_paste and bool(window and control) and
+                foreground_window() == window and focused_control() == control and self._last_click <= click_time)
+
+    def _edit_selection(self, command, target, session):
+        if session != self._session:
+            return
+        if not self._selection_target_valid(target, session):
+            self.last_error = "The selected text target changed"
+            self.sig_state.emit("error")
+            return
+        original = selected_text()
+        if not original:
+            self.last_error = "Select text in an editor that exposes its selection, then try again"
+            self.sig_state.emit("error")
+            return
+        native_keys = {"bold": "b", "italic": "i", "underline": "u"}
+        if command in native_keys:
+            try:
+                if send_format_key(native_keys[command], target[0], lambda: self._selection_target_valid(target, session) and selected_text() == original):
+                    self.sig_state.emit("done")
+                    return
+            except Exception as exc:
+                self.last_error = f"Formatting failed: {exc}"
+            else:
+                self.last_error = "Selection changed before formatting"
+            self.sig_state.emit("error")
+            return
+
+        def transform():
+            from .voice_commands import transform_selection
+            try:
+                if command in ("grammar", "bullets") and not self.cfg.use_cleanup:
+                    raise ValueError("Enable English cleanup to use this command")
+                result = transform_selection(command, original, self.cleanup)
+                self.sig_edit_result.emit(original, result, target, session, "")
+            except Exception as exc:
+                self.sig_edit_result.emit(original, "", target, session, str(exc))
+
+        threading.Thread(target=transform, daemon=True).start()
+
+    def _replace_selection(self, original, result, target, session, error):
+        if session != self._session:
+            return
+        def same_selection():
+            return self._selection_target_valid(target, session) and selected_text() == original
+
+        if error or not same_selection():
+            self.last_error = error or "Selection changed while Yapper was editing"
+            self.sig_state.emit("error")
+            return
+        if not result or result == original:
+            self.sig_state.emit("done")
+            return
+        clip = QGuiApplication.clipboard()
+        previous = QMimeData()
+        current = clip.mimeData()
+        if current is not None:
+            for fmt in current.formats():
+                previous.setData(fmt, current.data(fmt))
+        self._clipboard_generation += 1
+        generation = self._clipboard_generation
+        clip.setText(result)
+        try:
+            pasted = send_ctrl_v(target[0], hotkey=self.cfg.hotkey, focus_check=same_selection)
+        except Exception as exc:
+            self.last_error = f"Edit failed: {exc}"
+            pasted = False
+        def restore():
+            if self._clipboard_generation == generation and clip.text() == result:
+                clip.setMimeData(previous)
+        if pasted:
+            QTimer.singleShot(600, restore)
+            self.sig_state.emit("done")
+        else:
+            restore()
+            self.last_error = "Selection changed before replacement"
+            self.sig_state.emit("error")
+
+    def _do_paste(self, text: str, target, session: int, seconds: float, send_requested: bool = False) -> None:
         target_window, target_control, click_time = target
 
         def focus_unchanged():
             current = focused_control()
             return self._last_click <= click_time and (not target_control or not current or current == target_control)
+
+        def send_command():
+            if session != self._session:
+                return
+            try:
+                if self.cfg.voice_send_enabled and self.cfg.auto_paste and target_control and focused_control() == target_control and send_enter(target_window, focus_unchanged):
+                    self.sig_state.emit("done")
+                    return
+                self.last_error = "Send skipped because the target changed or could not be verified"
+            except Exception as exc:
+                self.last_error = f"Send failed: {exc}"
+            self.sig_state.emit("error")
+
+        if send_requested:
+            send_command()
+            return
 
         clip = QGuiApplication.clipboard()
         self._clipboard_generation += 1

@@ -92,3 +92,46 @@ def send_ctrl_v(expected_window: int | None = None, hotkey: str = "ctrl_r", focu
     _kb.release("v")
     _kb.release(paste_ctrl)
     return True
+
+
+def send_enter(expected_window: int, focus_check) -> bool:
+    if not expected_window or foreground_window() != expected_window or not focus_check():
+        return False
+    _kb.press(Key.enter)
+    _kb.release(Key.enter)
+    return True
+
+
+def selected_text() -> str | None:
+    """Read a nonempty selection through Windows accessibility without sending Copy."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import comtypes
+        import comtypes.client
+        comtypes.CoInitialize()
+        try:
+            ui = comtypes.client.GetModule("UIAutomationCore.dll")
+            automation = comtypes.client.CreateObject(ui.CUIAutomation, interface=ui.IUIAutomation)
+            focused = automation.GetFocusedElement()
+            if not focused or not focused.CurrentIsEnabled or focused.CurrentIsPassword:
+                return None
+            pattern = focused.GetCurrentPattern(10014).QueryInterface(ui.IUIAutomationTextPattern)
+            ranges = pattern.GetSelection()
+            if ranges.Length != 1:
+                return None
+            text = ranges.GetElement(0).GetText(-1)
+            return text if text and text.strip() else None
+        finally:
+            comtypes.CoUninitialize()
+    except Exception:
+        return None
+
+
+def send_format_key(key: str, expected_window: int, focus_check) -> bool:
+    if key not in ("b", "i", "u") or foreground_window() != expected_window or not focus_check():
+        return False
+    with _kb.pressed(Key.ctrl):
+        _kb.press(key)
+        _kb.release(key)
+    return True
