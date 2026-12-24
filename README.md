@@ -101,14 +101,14 @@ Deleting a record also updates Insights.
 
 | Choice | Language | How to get it |
 | --- | --- | --- |
-| Moonshine Streaming Medium Q8 | English; default | Downloads once on first use (about 296 MB) |
+| Cohere Transcribe 2.0 Nano Q4_K_M | English; default | Uses the local GGUF or downloads on first selection (about 335 MB) |
 | Whisper Tiny Hinglish V2 int8 | Roman-script Hinglish; setup wizard choice | Downloads once on first use (about 41 MB) |
 | Whisper Base Hinglish int8 | Roman-script Hinglish; optional | Downloads once on first use (about 76 MB) |
 | Whisper Tiny English Q8 GGUF | English; optional | Supply a compatible local speech-model `.gguf` file |
 
 Change between English and Hinglish in **Settings → General → Preferred language**. The
 speech engine restarts when you change language or model. **Settings → System → Advanced
-model options** also accepts a compatible local Moonshine or Whisper speech-model `.gguf`
+model options** also accepts a compatible local Whisper speech-model `.gguf`
 file, or a Whisper CTranslate2 folder containing `model.bin` and `config.json`. A GGUF
 language model is not a speech model.
 
@@ -147,7 +147,7 @@ hands-free dictation. Right-click the tray icon to change the microphone or quit
 
 | Command | Purpose |
 | --- | --- |
-| `python run.py` | Start with the default English Moonshine model |
+| `python run.py` | Start with the default English Cohere Nano model |
 | `python run.py --model tiny` | Use Whisper Tiny Hinglish |
 | `python run.py --model base` | Use Whisper Base Hinglish |
 | `python run.py --cpu` | Force CPU inference |
@@ -167,7 +167,7 @@ Settings are saved in `~/.yapper/config.json`. Models downloaded on first use ar
 - **Microphone does not work:** Check Windows microphone permission for desktop apps, then
   select the intended input in Yapper Settings. The microphone list groups duplicate Windows
   audio protocols.
-- **No GPU is used:** Check the backend shown in Settings. Moonshine uses an available
+- **No GPU is used:** Check the backend shown in Settings. Cohere uses an available
   backend automatically; Whisper CTranslate2 GPU mode needs a supported NVIDIA CUDA setup.
   Use `--cpu` or **CPU only** when comparing results.
 - **First run cannot download a model:** Check your connection, then retry. No model weights

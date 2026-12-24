@@ -6,8 +6,7 @@ window.yapper.onOsdMenuData(data => {
   const lastText = (data.lastText || '').replace(/\s+/gu, ' ').trim();
   document.getElementById('last-preview').textContent = lastText;
   paste.title = lastText || 'No saved dictations';
-  const modelLabel = data.model === 'moonshine' ? 'Moonshine' :
-    data.model === 'tiny' ? 'Whisper Tiny' : data.model === 'base' ? 'Whisper Base' : data.model || '';
+  const modelLabel = data.model === 'cohere-nano' ? 'Cohere Nano' : data.model === 'tiny' ? 'Whisper Tiny' : data.model === 'base' ? 'Whisper Base' : data.model || '';
   document.getElementById('language-model').textContent = `${data.language === 'hinglish' ? 'Hinglish' : 'English'} · ${modelLabel}`;
 });
 function setOpen(button, open) {

@@ -86,9 +86,9 @@ function render(data) {
   document.getElementById('last-timing').textContent = data.timing
     ? `Last dictation: ${data.timing.after_release_s}s processing after release (${data.timing.audio_s}s audio${data.timing.asr_s == null ? '' : `, ${data.timing.asr_s}s speech model, ${data.timing.cleanup_s}s cleanup`}).`
     : 'Dictate a sentence to see its timing here.';
-  document.getElementById('model').textContent = `${data.model || 'Moonshine'} · runs on your computer`;
+  document.getElementById('model').textContent = `${data.model === 'cohere-nano' ? 'Cohere Transcribe Nano' : data.model || 'Cohere Transcribe Nano'} · runs on your computer`;
   const error = document.getElementById('error');
-  speechModel.value = data.model || 'moonshine';
+  speechModel.value = data.model || 'cohere-nano';
   chooseModel.hidden = !speechModel.value.startsWith('local-');
   chooseModel.disabled = !['idle', 'done', 'copied', 'error'].includes(data.state);
   speechModel.disabled = chooseModel.disabled;
@@ -288,7 +288,7 @@ language.addEventListener('change', () => window.yapper.command({ command: 'lang
 async function selectLocalModel(model) {
   const path = await window.yapper.chooseModel(model);
   if (path) window.yapper.command({ command: 'model', model, path });
-  else speechModel.value = current.model || 'moonshine';
+  else speechModel.value = current.model || 'cohere-nano';
 }
 speechModel.addEventListener('change', () => {
   if (speechModel.value.startsWith('local-')) selectLocalModel(speechModel.value);

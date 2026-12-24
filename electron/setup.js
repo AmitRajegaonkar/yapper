@@ -7,7 +7,7 @@ const descriptions = [
   'Press the selected key to confirm that your keyboard sends it.',
   'Choose how you want to dictate and send messages.',
   'Tell us what to call you on this computer.',
-  'English uses Moonshine. Hinglish uses Whisper Tiny Hinglish V2 int8.',
+  'English uses Cohere Transcribe Nano. Hinglish uses Whisper Tiny Hinglish V2 int8.',
   'We are downloading your models and benchmarking your computer. Yapper will open automatically when everything is ready.',
 ];
 let step = 0, stream, audioContext, analyser, sample, meterTimer, selectedLanguage = 'english';

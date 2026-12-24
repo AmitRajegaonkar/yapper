@@ -1,4 +1,4 @@
-"""Moonshine Streaming Medium GGUF through the local transcribe.cpp runtime."""
+"""Local GGUF speech recognition and segmented capture through transcribe.cpp."""
 from __future__ import annotations
 
 import numpy as np
@@ -9,15 +9,10 @@ from queue import SimpleQueue
 from pathlib import Path
 from .download import download
 
-from .asr import correct_spelling, _normalize
+from .asr import correct_spelling, latin_transcript, _normalize
 from .models import CACHE
 
 WHISPER_GGUF = Path(__file__).resolve().parent.parent / "models" / "whisper-tiny.en-Q8_0.gguf"
-
-REPO = "BadRobots/moonshine-streaming-medium-gguf"
-FILE = "moonshine-streaming-medium-Q8_0.gguf"
-URL = f"https://huggingface.co/{REPO}/resolve/main/{FILE}"
-
 
 class SpeechGate:
     """Silero V6 streaming detection with pre-roll and a short speech tail."""
@@ -69,16 +64,10 @@ def _runtime_warning(level: int, message: str) -> None:
         print(f"[yapper] speech runtime: {message.strip()}", file=sys.stderr, flush=True)
 
 
-def model_path() -> Path:
-    path = CACHE / FILE
-    download(URL, path, 290_000_000, "Moonshine Streaming Medium Q8")
-    return path
-
-
-class MoonshineASR:
+class GGUFASR:
     def __init__(self, cfg):
         self.cfg = cfg
-        self.source = "Moonshine Streaming Medium (Q8)"
+        self.source = "GGUF speech model"
         self.device = "cpu"
         self._model = None
         self._inference_lock = threading.Lock()
@@ -97,18 +86,22 @@ class MoonshineASR:
 
     @staticmethod
     def model_path() -> Path:
-        return model_path()
+        raise NotImplementedError("Select a GGUF speech model")
+
+    def _recognition_options(self) -> dict:
+        return {}
 
     def decode_segment(self, audio: np.ndarray) -> str:
         """Recover bounded decoder failures without losing the entire dictation."""
         from transcribe_cpp import OutputTruncated
 
         rate = self.cfg.sample_rate
+        options = self._recognition_options()
 
         def run(samples):
             with self._inference_lock:
                 with self._model.session() as session:
-                    return session.run(np.ascontiguousarray(_normalize(samples), dtype=np.float32)).text.strip()
+                    return session.run(np.ascontiguousarray(_normalize(samples), dtype=np.float32), **options).text.strip()
 
         def recover(samples, split=True):
             try:
@@ -129,16 +122,16 @@ class MoonshineASR:
                         recovered = " ".join(filter(None, (recover(samples[:cut], False), recover(samples[cut:], False))))
                         if recovered:
                             return recovered
-                    print("[yapper] Moonshine decode incomplete after retry; retaining available transcript", flush=True)
+                    print(f"[yapper] {self.source} decode incomplete after retry; retaining available transcript", flush=True)
                     return partial or retry_text
 
-        return recover(audio)
+        return latin_transcript(recover(audio))
 
     def transcribe(self, audio: np.ndarray) -> str:
         if audio is None or audio.size == 0:
             return ""
         self.load()
-        # Moonshine's positional table accepts at most 81.9 seconds per run.
+        # Bound the amount of audio passed to each recognition call.
         chunk_size = 60 * self.cfg.sample_rate
         parts = []
         for start in range(0, audio.size, chunk_size):
@@ -149,17 +142,16 @@ class MoonshineASR:
 
     def begin_stream(self, normalizer=None):
         self.load()
-        return MoonshineStream(self, normalizer)
+        return SegmentedStream(self, normalizer)
 
 
-class MoonshineStream:
+class SegmentedStream:
     """Decode short utterances during capture so work does not grow with the whole clip.
 
-    Moonshine's native stream repeatedly revisits its history on this machine,
-    making later feeds slower than real time. Short offline runs are much faster.
+    Decode completed segments independently while recording continues.
     The PortAudio callback only enqueues blocks; inference runs on this worker.
     """
-    def __init__(self, asr: MoonshineASR, normalizer=None):
+    def __init__(self, asr: GGUFASR, normalizer=None):
         self.asr = asr
         self.normalizer = normalizer
         self._blocks = SimpleQueue()
@@ -228,7 +220,7 @@ class MoonshineStream:
                 parts.append(result)
                 last_audio = audio
                 self.segments += 1
-                if self.normalizer is not None and pause:
+                if self.normalizer is not None and (pause or result.endswith(('.', '!', '?'))):
                     self.normalizer.submit(" ".join(parts))
 
         def add(samples: np.ndarray) -> None:
@@ -324,7 +316,31 @@ class MoonshineStream:
             self._done.set()
 
 
-class WhisperGGUFASR(MoonshineASR):
+class CohereNanoASR(GGUFASR):
+    def __init__(self, cfg):
+        super().__init__(cfg)
+        self.source = "Cohere Transcribe 2.0 Nano (Q4_K_M, English)"
+
+    @staticmethod
+    def model_path() -> Path:
+        name = "cohere-transcribe-2.0-nano-Q4_K_M.gguf"
+        local = Path(__file__).resolve().parent.parent / "models" / name
+        path = local if local.is_file() else CACHE / name
+        if path != local:
+            download(f"https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/main/{name}",
+                     path, 330_000_000, "Cohere Transcribe 2.0 Nano Q4_K_M")
+        if path.stat().st_size < 330_000_000:
+            raise ValueError(f"Cohere Nano model download is incomplete: {path}")
+        with path.open("rb") as model:
+            if model.read(4) != b"GGUF":
+                raise ValueError(f"Cohere Nano model is not a GGUF file: {path}")
+        return path
+
+    def _recognition_options(self) -> dict:
+        return {"language": "en", "transcript_style": "verbatim", "timestamps": "none"}
+
+
+class WhisperGGUFASR(GGUFASR):
     def __init__(self, cfg):
         super().__init__(cfg)
         self.source = "Whisper Tiny English (Q8 GGUF)"
@@ -354,19 +370,10 @@ class WhisperGGUFASR(MoonshineASR):
         with self._model.session() as session:
             for start in range(0, audio.size, chunk_size):
                 chunk = np.ascontiguousarray(_normalize(audio[start:start + chunk_size]), dtype=np.float32)
-                part = session.run(chunk, **options).text.strip()
+                part = latin_transcript(session.run(chunk, **options).text.strip())
                 if part:
                     parts.append(part)
         return " ".join(parts)
-
-
-class LocalMoonshineASR(MoonshineASR):
-    def __init__(self, cfg):
-        super().__init__(cfg)
-        self.source = "Local Moonshine GGUF"
-
-    def model_path(self) -> Path:
-        return Path(self.cfg.local_model_path)
 
 
 class LocalWhisperGGUFASR(WhisperGGUFASR):

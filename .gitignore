@@ -9,6 +9,7 @@ electron/node_modules/
 venv/
 build/
 dist/
+tmp/
 
 # Yapper runtime cache (model export, config, first-run marker)
 # (users' machines only — never commit)
@@ -20,3 +21,5 @@ Thumbs.db
 
 # Model weights are downloaded on first use and should not be committed.
 /models/s1-mini-q4_k_m.gguf
+/models/cohere-transcribe-2.0-nano-Q4_K_M.gguf
+/models/whisper-large-v3-turbo-Q5_K_M.gguf

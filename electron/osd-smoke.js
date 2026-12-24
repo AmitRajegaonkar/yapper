@@ -93,7 +93,7 @@ app.whenReady().then(async()=>{
   await new Promise(resolve=>setTimeout(resolve,30));
   if(!await guide.webContents.executeJavaScript("document.body.classList.contains('preview-right')"))throw Error('Dock preview failed');
   const menu=await page('osd-menu.html',242,296);
-  menu.webContents.send('yapper:osd-menu-data',{devices:[{name:'Test Mic',hostapi:'WASAPI',label:'Test Mic'}],selected:null,hasTranscript:true,lastText:'Saved earlier transcript',language:'english',model:'moonshine'});
+  menu.webContents.send('yapper:osd-menu-data',{devices:[{name:'Test Mic',hostapi:'WASAPI',label:'Test Mic'}],selected:null,hasTranscript:true,lastText:'Saved earlier transcript',language:'english',model:'cohere-nano'});
   await new Promise(resolve=>setTimeout(resolve,220));
   const state=await menu.webContents.executeJavaScript(`(()=>{
     const images=[...document.images];
@@ -111,15 +111,15 @@ app.whenReady().then(async()=>{
   await new Promise(resolve=>setTimeout(resolve,50));
   await mic.webContents.executeJavaScript("document.querySelectorAll('#choices button')[1].click()");
   const languages=await page('osd-languages.html',230,108);
-  languages.webContents.send('yapper:osd-menu-data',{model:'moonshine',language:'english'});
+  languages.webContents.send('yapper:osd-menu-data',{model:'cohere-nano',language:'english',state:'idle'});
   await new Promise(resolve=>setTimeout(resolve,50));
   const languageState=await languages.webContents.executeJavaScript(`(()=>{
-    const selected=document.querySelector('[data-language=english]').classList.contains('selected');
-    document.querySelector('[data-language=hinglish]').click();
+    const selected=document.querySelector('[data-model=cohere-nano]').classList.contains('selected');
+    document.querySelector('[data-model=tiny]').click();
     return {selected,noScroll:document.documentElement.scrollHeight<=document.documentElement.clientHeight};
   })()`);
   await new Promise(resolve=>setTimeout(resolve,30));
-  if(!state.noScroll||!state.iconsLoaded||!state.pasteEnabled||!state.rowsSpaced||state.preview!=='Saved earlier transcript'||!state.model.includes('Moonshine')||
+  if(!state.noScroll||!state.iconsLoaded||!state.pasteEnabled||!state.rowsSpaced||state.preview!=='Saved earlier transcript'||!state.model.includes('Cohere Nano')||
     !languageState.selected||!languageState.noScroll||
     !actions.some(a=>a.action==='microphone-open')||
     !actions.some(a=>a.action==='language-open')||

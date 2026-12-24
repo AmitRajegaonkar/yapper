@@ -46,18 +46,13 @@ _NORMALIZATION_CUES = re.compile(
 
 def already_clean(text: str, tone: str, *, structure: str, context: str) -> bool:
     """Only bypass English normalization for a small, already formatted sentence."""
-    if tone != "semi-formal" or context != "general" or structure not in STRUCTURES:
+    if tone != "semi-formal" or context != "general" or structure != "prose":
         return False
     text = text.strip()
     words = text.split()
     if not 3 <= len(words) <= 12 or not re.fullmatch(r"[A-Z][A-Za-z]*(?:[ '-][A-Za-z]+)*[.!?]", text):
         return False
     if _NORMALIZATION_CUES.search(text) or re.search(r"\b(\w+)\s+\1\b", text, re.I):
-        return False
-    if structure == "lists" and re.search(
-        r"\b(?:list|buy|bought|need|want|have|get|got|bring|pack|include|order|"
-        r"discuss|discussed|use|used|like|prefer|choose|add|take|collect|pick)\b", text, re.I
-    ):
         return False
     if re.search(r"\bi\b|\b(?:im|ive|ill|dont|doesnt|didnt|cant|couldnt|wont|wouldnt|shouldnt|isnt|arent|wasnt|werent|havent|hasnt|youre|theyre|weve|thats|theres|its)\b", text):
         return False
@@ -183,6 +178,10 @@ class Cleanup:
             return text
         # An empty reply is valid for filler-only speech.
         proposed = result["content"].strip()
+        from .asr import latin_transcript
+        if latin_transcript(proposed) != proposed:
+            # A script switch during cleanup is a regression: retain the source.
+            proposed = text
         if structure == "lists":
             return validate_and_number(text, proposed)
         return proposed
@@ -199,6 +198,33 @@ class Cleanup:
                 self._port = None
 
 
+_REPAIR = re.compile(r"\b(?:sorry|actually|rather|instead|wait|correction|I mean|make that|scratch that|I meant|no,?)\b", re.I)
+_CONTINUATION = re.compile(
+    r"(?:\d+[.)]?\s|(?:(?:I|we|you|he|she|they|it)\s+(?:also|then|still)\b)|"
+    r"(?:and|or|but|also|then|plus|including|first|second|third|fourth|fifth|"
+    r"next|finally|another|lastly|additionally|one more)\b)", re.I
+)
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+
+
+def _stable_prefix(text: str) -> int:
+    """Find a completed block, leaving at least two sentences of lookahead."""
+    boundaries = list(_SENTENCE_BREAK.finditer(text))
+    for boundary in reversed(boundaries[:-1]):
+        head, tail = text[:boundary.start()], text[boundary.end():]
+        if len(head.split()) < 25 or len(tail.split()) < 15:
+            continue
+        # Avoid abbreviations, initials, list continuations and quoted fragments.
+        if re.search(r"\b(?:[A-Za-z]{1,2}|Mr|Mrs|Dr|Prof|etc|vs)\.$", head, re.I):
+            continue
+        if _CONTINUATION.match(tail) or _REPAIR.search(tail):
+            continue
+        if head.count('"') % 2 or head.count('“') != head.count('”'):
+            continue
+        return boundary.start()
+    return 0
+
+
 class StreamingCleanup:
     """Prepare provisional text while ASR continues; publish only the final result."""
 
@@ -213,6 +239,7 @@ class StreamingCleanup:
         self._result = ""
         self.seconds = 0.0
         self.bypassed = False
+        self.reused_words = 0
         threading.Thread(target=self._run, daemon=True).start()
 
     def submit(self, text: str) -> None:
@@ -240,6 +267,10 @@ class StreamingCleanup:
 
     def _run(self) -> None:
         previous_raw, previous_clean = "", ""
+        committed_raw = ""
+        committed_clean = []
+        previous_tail, previous_tail_clean = "", ""
+        full_context = self.settings['context'] != 'general'
         try:
             while True:
                 with self._condition:
@@ -253,28 +284,45 @@ class StreamingCleanup:
                 else:
                     started = time.perf_counter()
                     try:
-                        suffix = raw[len(previous_raw):].strip() if previous_raw and raw.startswith(previous_raw + " ") else ""
-                        previous_sentence = re.split(r"[.!?]\s+", previous_raw.rstrip())[-1]
-                        # Only reuse a completed prose prefix when the next sentence is independent.
-                        # Lists, email formatting and repairs need the complete raw transcript.
-                        independent = (
-                            suffix and previous_clean and self.settings['context'] == 'general'
-                            and '\n' not in previous_clean
-                            and previous_raw.rstrip().endswith(('.', '!', '?'))
-                            and re.match(r"(?:I|we|you|he|she|they|it|the|this|that)\s", suffix, re.I)
-                            and not re.search(r"\b(?:sorry|actually|rather|instead|wait|correction|first|second|third|next|finally|items|steps|things|and|or|also|then)\b|[,;:]", previous_sentence + " " + suffix, re.I)
-                        )
-                        if independent:
-                            tail = self.cleanup.normalize(suffix, **self.settings)
-                            cleaned = " ".join(part for part in (previous_clean, tail) if part)
-                        else:
-                            cleaned = self.cleanup.normalize(raw, **self.settings)
+                        # ASR can revise a trailing segment. A later correction may
+                        # also refer to words already in a cleaned block.
+                        if committed_raw and (not raw.startswith(committed_raw + " ") or
+                                              _REPAIR.search(raw[len(committed_raw):])):
+                            committed_raw = ""
+                            committed_clean.clear()
+                            previous_tail = previous_tail_clean = ""
+                            full_context = True
+                        tail = raw[len(committed_raw):].strip()
+                        self.reused_words = len(committed_raw.split())
+                        cut = _stable_prefix(tail) if not full_context and not final else 0
+                        if cut:
+                            block = tail[:cut].strip()
+                            block_clean = (previous_tail_clean if block == previous_tail else
+                                           self.cleanup.normalize(block, **self.settings))
+                            committed_raw = " ".join(filter(None, (committed_raw, block)))
+                            committed_clean.append(block_clean)
+                            tail = tail[cut:].strip()
+                            previous_tail = previous_tail_clean = ""
+                            # If ASR supplied newer text while this block was running,
+                            # skip speculative cleanup of the obsolete tail.
+                            with self._condition:
+                                if self._pending is not None and not final:
+                                    continue
+                        tail_clean = (previous_tail_clean if tail == previous_tail else
+                                      self.cleanup.normalize(tail, **self.settings))
+                        previous_tail, previous_tail_clean = tail, tail_clean
+                        cleaned = "\n\n".join(filter(None, (*committed_clean, tail_clean)))
                     except Exception as error:
                         print(f"[yapper] cleanup failed; using raw transcript: {error}", flush=True)
                         cleaned = raw
-                    self.seconds += time.perf_counter() - started
+                        committed_raw = previous_tail = previous_tail_clean = ""
+                        committed_clean.clear()
+                        self.reused_words = 0
+                    finally:
+                        self.seconds += time.perf_counter() - started
                     previous_raw, previous_clean = raw, cleaned
                 if final:
+                    self.reused_words = len(committed_raw.split())
                     self._result = cleaned
                     return
         finally:

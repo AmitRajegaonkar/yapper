@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Yapper launcher - sets itself up on first run, then starts the app.
 
-    python run.py                       Moonshine Streaming Medium Q8
-    python run.py --model moonshine     Moonshine Streaming Medium Q8
+    python run.py                       Cohere Transcribe Nano Q4_K_M
+    python run.py --model cohere-nano   Cohere Transcribe Nano Q4_K_M
     python run.py --model base          Roman Hindi and Hinglish
     python run.py --model tiny          fastest model (bundled, works offline)
     python run.py --model base --fp32   full-precision Whisper weights
@@ -163,7 +163,7 @@ def _model_setting() -> str:
         from yapper.config import Config
         return Config.load().model
     except Exception:
-        return "moonshine"
+        return "cohere-nano"
     finally:
         sys.path.pop(0)
 
@@ -254,12 +254,12 @@ def _bootstrap() -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(prog="python run.py",
                                  description="Yapper - offline voice dictation for English, Hindi & Hinglish.")
-    ap.add_argument("--model", choices=["moonshine", "whisper-gguf", "base", "tiny"],
-                    help="moonshine = streaming English default; whisper-gguf = local Whisper Tiny English Q8; base/tiny = Roman Hinglish")
+    ap.add_argument("--model", choices=["cohere-nano", "whisper-gguf", "base", "tiny"],
+                    help="cohere-nano = default English Cohere Transcribe 2.0 Nano Q4_K_M; whisper-gguf = local Whisper Tiny English Q8; base/tiny = Roman Hinglish")
     ap.add_argument("--fp32", action="store_true", help="use full-precision weights with the base or tiny model")
     dev = ap.add_mutually_exclusive_group()
     dev.add_argument("--cpu", action="store_true", help="run on the CPU even if a GPU is available")
-    dev.add_argument("--gpu", action="store_true", help="prefer a GPU (Moonshine selects an available GPU automatically)")
+    dev.add_argument("--gpu", action="store_true", help="prefer a GPU (Cohere selects an available GPU automatically)")
     ap.add_argument("--transcribe", nargs="+", metavar="FILE", help="transcribe audio files and exit")
     ap.add_argument("--bridge", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--install-only", action="store_true", help=argparse.SUPPRESS)

@@ -57,7 +57,7 @@
 <p id="pageDescription" class="page-description"></p>
 <nav class="settings-tabs" aria-label="Settings sections"><button data-page="general">General</button><button data-page="system">System</button><button data-page="privacy">Data &amp; privacy</button></nav>
 <div id="general">
-<section class="card"><h2>Preferred language</h2><p>English uses Moonshine Streaming Medium. Hinglish uses Whisper Tiny Hinglish V2 int8. Changing this reloads the speech engine.</p><select id="language" aria-label="Preferred language"><option value="english">English</option><option value="hinglish">Hinglish</option></select></section>
+<section class="card"><h2>Preferred language</h2><p>English uses Cohere Transcribe Nano. Hinglish uses Whisper Tiny Hinglish V2 int8. Changing this reloads the speech engine.</p><select id="language" aria-label="Preferred language"><option value="english">English</option><option value="hinglish">Hinglish</option></select></section>
 <section class="card"><h2>Display name</h2><p>Used in your welcome message on this computer.</p><input id="displayName" maxlength="40" placeholder="Your name" aria-label="Display name"></section>
 <section class="card"><h2>Quick tutorial</h2><p>Learn to dictate, use shortcuts, and find your transcripts.</p><button id="open-tutorial" class="primary">Start tutorial</button></section>
     <section class="card"><h2>Shortcuts</h2><p>Hold a key to dictate or use hands-free mode to start and stop with a click.</p><div class="row"><span id="shortcut-summary"></span><button id="open-shortcuts">Change</button></div></section>
@@ -75,16 +75,15 @@
 <details class="card"><summary>Advanced model options</summary><h2>Speech model</h2>
 <p>Choose a built-in model or a model already on this computer. Switching reloads the speech engine.</p>
 <select id="speech-model" aria-label="Speech model">
-<option value="moonshine">Moonshine Streaming Medium Q8 · English · GGUF</option>
+<option value="cohere-nano">Cohere Transcribe 2.0 Nano Q4_K_M (English)</option>
 <option value="whisper-gguf">Whisper Tiny English Q8 (local GGUF file)</option>
 <option value="base">Whisper Base · English and Hinglish · CTranslate2</option>
 <option value="tiny">Whisper Tiny · English and Hinglish · CTranslate2</option>
-<option value="local-moonshine">Local Moonshine GGUF file</option>
 <option value="local-whisper-gguf">Local Whisper GGUF file, including Tiny</option>
 <option value="local-whisper-ct2">Local Whisper CTranslate2 folder, including Tiny</option>
 </select>
 <p id="model-path">Built-in model</p><button id="choose-model" hidden>Choose model file or folder</button>
-<p>Supported local formats are a Moonshine or Whisper speech <strong>.gguf</strong> file, or a converted Whisper <strong>CTranslate2 folder</strong> with model.bin and config.json. Match the model family in the menu. Standard Whisper .pt, .safetensors, .onnx, and generic LLM GGUF files are not supported.</p>
+<p>Supported local formats are a Whisper speech <strong>.gguf</strong> file, or a converted Whisper <strong>CTranslate2 folder</strong> with model.bin and config.json. Match the model family in the menu. Standard Whisper .pt, .safetensors, .onnx, and generic LLM GGUF files are not supported.</p>
 </details>
 </div>
 <div id="privacy" hidden><section class="card"><h2>Local history</h2>
@@ -98,7 +97,7 @@
     <section class="card" id="english-writing"><h2>Writing style</h2><p>Choose how S1-mini formats your English dictation.</p><label for="tone">Styling</label><select id="tone" aria-label="Writing style"><option value="casual">Casual</option><option value="semi-casual">Semi-casual</option><option value="semi-formal">Semi-formal</option><option value="formal">Formal</option></select><label for="cleanup-structure">Structure</label><select id="cleanup-structure"><option value="lists">Automatic lists</option><option value="prose">Prose</option></select></section></div>
 <div id="dictionary" hidden>
     <div class="snippet-toolbar"><label class="snippet-search"><input type="search" id="word-search" placeholder="Search dictionary" aria-label="Search dictionary"></label><select id="word-sort" aria-label="Sort dictionary"><option value="recent">Saved order</option><option value="asc">A–Z</option><option value="desc">Z–A</option></select><button id="refresh-words" aria-label="Refresh dictionary">↻</button><button id="import-words">Import</button><input type="file" id="word-file" accept=".txt,.json" hidden><button id="add-word" class="primary">Add new</button></div>
-    <section class="snippet-guide dictionary-guide" id="dictionary-guide"><button id="dismiss-dictionary-guide" aria-label="Dismiss examples">×</button><h2>Make every word yours.</h2><p>Save uncommon names, acronyms and technical terms as recognition hints for supported Whisper models. Add spelling corrections for any speech model.</p><div class="dictionary-examples"><span>GGUF</span><span>AudioBox</span><span>C++</span><span>Moonshine</span></div><button id="guide-add-word">Add vocabulary</button></section>
+    <section class="snippet-guide dictionary-guide" id="dictionary-guide"><button id="dismiss-dictionary-guide" aria-label="Dismiss examples">×</button><h2>Make every word yours.</h2><p>Save uncommon names, acronyms and technical terms as recognition hints for supported Whisper models. Add spelling corrections for any speech model.</p><div class="dictionary-examples"><span>GGUF</span><span>AudioBox</span><span>C++</span><span>Cohere</span></div><button id="guide-add-word">Add vocabulary</button></section>
     <section class="card snippet-library"><div class="row"><h2>Personal dictionary</h2><small id="word-total"></small></div><div id="word-list"></div><p id="word-empty">No words yet. Add a name or technical term.</p><textarea id="vocabulary" aria-label="Recognition vocabulary" hidden></textarea><button id="save-vocabulary" hidden>Save vocabulary</button></section><p id="word-import-status" role="status"></p></div>
 <div id="snippets" hidden>
     <div class="snippet-toolbar"><label class="snippet-search"><input type="search" id="snippet-search" placeholder="Search snippets" aria-label="Search snippets"></label><select id="snippet-sort" aria-label="Sort snippets"><option value="recent">Saved order</option><option value="asc">A–Z</option><option value="desc">Z–A</option></select><button id="refresh-snippets" title="Refresh saved snippets" aria-label="Refresh saved snippets">↻</button><button id="import-snippets">Import</button><input type="file" id="snippet-file" accept=".json,application/json" hidden><button id="add-snippet" class="primary">Add new</button></div>

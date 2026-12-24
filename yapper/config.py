@@ -9,7 +9,7 @@ from pathlib import Path
 CONFIG_PATH = Path.home() / ".yapper" / "config.json"
 VERSION = 2
 
-MODELS = ("base", "tiny", "moonshine", "whisper-gguf", "local-moonshine", "local-whisper-gguf", "local-whisper-ct2")
+MODELS = ("base", "tiny", "cohere-nano", "whisper-gguf", "local-whisper-gguf", "local-whisper-ct2")
 PRECISIONS = ("int8", "fp32")
 DEVICES = ("auto", "gpu", "cuda", "cpu")
 
@@ -37,7 +37,7 @@ def validate_local_model(model: str, path: str | None) -> str | None:
 @dataclass
 class Config:
     version: int = VERSION
-    model: str = "moonshine"  # streaming English speech model
+    model: str = "cohere-nano"  # default English speech model
     local_model_path: str | None = None
     precision: str = "int8"    # int8 (small + fast) | fp32 (full precision, larger download)
     device: str = "auto"       # auto/gpu (GPU if available) | cuda | cpu
@@ -93,11 +93,14 @@ class Config:
             except Exception as e:
                 print(f"[config] ignoring bad {CONFIG_PATH}: {e}")
         cfg.model = os.environ.get("YAPPER_MODEL", cfg.model)
+        if cfg.model in ("moonshine", "local-moonshine"):
+            cfg.model = "cohere-nano"
+            cfg.local_model_path = None
         cfg.precision = os.environ.get("YAPPER_PRECISION", cfg.precision)
         cfg.device = os.environ.get("YAPPER_DEVICE", cfg.device)
         if os.environ.get("YAPPER_CLEANUP") in ("0", "1"):
             cfg.cleanup_enabled = os.environ["YAPPER_CLEANUP"] == "1"
-        for name, allowed, default in (("model", MODELS, "moonshine"), ("precision", PRECISIONS, "int8"),
+        for name, allowed, default in (("model", MODELS, "cohere-nano"), ("precision", PRECISIONS, "int8"),
                                        ("device", DEVICES, "auto")):
             if getattr(cfg, name) not in allowed:
                 print(f"[config] unknown {name} {getattr(cfg, name)!r}; using {default!r}")
@@ -128,8 +131,8 @@ class Config:
             try:
                 cfg.local_model_path = validate_local_model(cfg.model, cfg.local_model_path)
             except ValueError as exc:
-                print(f"[config] {exc}; using Moonshine")
-                cfg.model = "moonshine"
+                print(f"[config] {exc}; using Cohere Nano")
+                cfg.model = "cohere-nano"
                 cfg.local_model_path = None
         return cfg
 

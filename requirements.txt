@@ -1,10 +1,12 @@
 # Yapper runtime (no PyTorch). Installed automatically by run.py into ./.venv
 faster-whisper>=1.2.1    # Provides the Silero V6 ONNX inference wrapper
 onnxruntime>=1.16.1
-transcribe-cpp==0.6.0  # GGUF runtime for Moonshine Streaming Medium
+transcribe-cpp==0.6.0  # GGUF runtime for Cohere Transcribe Nano
 numpy>=1.24
 av>=11.0,<19          # faster-whisper's file decoder passes metadata_errors, removed in PyAV 19
 sounddevice>=0.4
 pynput>=1.7
 comtypes>=1.4; sys_platform == "win32"
 PySide6>=6.6
+spacy>=3.8,<3.9
+en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl

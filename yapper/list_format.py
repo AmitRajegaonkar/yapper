@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 
 _MARKER = re.compile(r"^(?P<indent>[ \t]*)(?:[-*•]|\d+[.)])\s+(?P<body>\S.*)$")
@@ -9,36 +10,75 @@ _TOKEN = re.compile(r"(?:https?://|www\.)[^\s,;!?]+|[\w]+(?:[.'’/-][\w]+)*(?:\
 _FILLERS = {"um", "uh", "erm"}
 _JOINERS = {"and"}
 _ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
-_INTRO = re.compile(
-    r"^(?P<heading>[^.!?]*?\b(?:need to|want to|have to|going to)\s+\w+|"
-    r"[^.!?]*?\b(?:need|want|include|includes|contain|contains|require|requires)|"
-    r"(?:bring|pack|buy|use|add|collect|prepare|check|install|review|send|choose|order|list))\s+(?P<items>.+)$",
-    re.I,
-)
 
 
 def tokens(text: str) -> list[str]:
     return [word.casefold().replace("’", "'") for word in _TOKEN.findall(text)]
 
 
-def clear_source_list(source: str) -> str | None:
-    """Extract only obvious, punctuated enumerations with a recognizable introduction."""
-    sentence = source.strip().rstrip('.')
-    if '\n' in sentence or re.search(r'[!?;]|\.\s', sentence):
+@lru_cache(maxsize=1)
+def _english_parser():
+    import spacy
+    return spacy.load("en_core_web_sm", exclude=["ner", "lemmatizer"])
+
+
+def grammatical_list(text: str) -> str | None:
+    """Format a coordinated enumeration using grammatical dependencies."""
+    if ',' not in text or '\n' in text or text.rstrip().endswith('?') or any(
+        quote in text for quote in ('"', '“', '”')
+    ):
         return None
-    match = _INTRO.fullmatch(sentence)
-    if not match:
+    try:
+        doc = _english_parser()(text)
+    except (ImportError, OSError):
         return None
-    heading, body = match['heading'], match['items']
-    if ',' not in body or len(re.findall(r'\band\b', body, flags=re.I)) != 1:
+    sentences = list(doc.sents)
+    if len(sentences) != 1:
         return None
-    first, last = re.split(r',?\s+and\s+', body, maxsplit=1, flags=re.I)
-    items = [part.strip() for part in first.split(',')] + [last.strip()]
-    if len(items) < 3 or any(not item or len(item.split()) > 12 for item in items):
-        return None
-    if any(re.search(r'\b(?:or|but|because|then|although|sorry|actually|not)\b', item, re.I) for item in items):
-        return None
-    return heading + ':\n\n' + '\n'.join(f'{i}. {item[0].upper() + item[1:]}' for i, item in enumerate(items, 1))
+    for head in doc:
+        if head.dep_ == 'conj' or head.pos_ not in ('NOUN', 'PROPN', 'ADJ', 'NUM'):
+            continue
+        items = sorted([head, *head.conjuncts], key=lambda token: token.i)
+        # The parser sometimes attaches the first noun phrase to the shared
+        # governing verb separately, especially with technical names/numbers.
+        if len(items) == 2 and head.head != head:
+            siblings = [t for t in head.head.children if t.i < head.i and
+                        t.pos_ == head.pos_ and t.dep_ != 'conj']
+            if siblings:
+                items.insert(0, siblings[-1])
+        if len(items) < 3:
+            continue
+        item_ids = {item.i for item in items}
+        spans = []
+        for item in items:
+            members = []
+            stack = [item]
+            while stack:
+                token = stack.pop()
+                members.append(token)
+                stack.extend(child for child in token.children
+                             if child.i not in item_ids and child.dep_ not in ('cc', 'punct'))
+            start, end = min(t.i for t in members), max(t.i for t in members) + 1
+            spans.append(doc[start:end])
+        if not all(spans[i].end <= spans[i + 1].start for i in range(len(spans) - 1)):
+            continue
+        gaps = [doc[a.end:b.start] for a, b in zip(spans, spans[1:])]
+        if not all(gap and all(t.text == ',' or
+                               (t.pos_ == 'CCONJ' and t.lower_ in _JOINERS)
+                               for t in gap) for gap in gaps):
+            continue
+        if not any(any(t.pos_ == 'CCONJ' for t in gap) for gap in gaps):
+            continue
+        if any(not t.is_punct for t in doc[spans[-1].end:]):
+            continue
+        heading = doc[:spans[0].start].text.rstrip(' ,:')
+        if not heading:
+            continue
+        # Use the exact source spans so technical terms and quantities survive.
+        return heading + ':\n\n' + '\n'.join(
+            f'{i}. {span.text[0].upper() + span.text[1:]}' for i, span in enumerate(spans, 1)
+        )
+    return None
 
 
 def validate_and_number(source: str, proposed: str) -> str:
@@ -50,9 +90,10 @@ def validate_and_number(source: str, proposed: str) -> str:
     lines = proposed.splitlines()
     markers = [_MARKER.match(line) for line in lines]
     if sum(marker is not None for marker in markers) < 2:
-        # The model sometimes leaves even clear enumerations as prose. Recover
-        # those directly from the source, without inventing a shared introduction.
-        fallback = clear_source_list(source)
+        # S1-mini may leave an enumeration in prose. Use grammatical coordination
+        # rather than guessing a heading from particular words or phrases.
+        candidate = proposed if tokens(source) == tokens(proposed) else source
+        fallback = grammatical_list(candidate)
         if fallback:
             return fallback
         return proposed
@@ -64,7 +105,7 @@ def validate_and_number(source: str, proposed: str) -> str:
     for line, marker in zip(lines, markers):
         if marker:
             if marker['indent']:
-                return source  # Nested lists need a different structure validator.
+                return source
             boundaries[len(expected)] = (heading[:], item_index)
             expected.extend(tokens(marker['body']))
             item_index += 1

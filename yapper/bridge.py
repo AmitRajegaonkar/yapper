@@ -190,7 +190,7 @@ def main() -> None:
                     raise ValueError("choose English or Hinglish")
                 if state not in ("idle", "done", "copied", "error") or controller.recorder.recording:
                     raise RuntimeError("finish the current dictation before changing language")
-                chosen = "moonshine" if language == "english" else "tiny"
+                chosen = "cohere-nano" if language == "english" else "tiny"
                 if cfg.model == chosen and cfg.precision == "int8":
                     emit("language", language=language)
                     return

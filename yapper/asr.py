@@ -10,6 +10,7 @@ import glob
 import os
 import re
 import sys
+import unicodedata
 
 import numpy as np
 
@@ -95,6 +96,35 @@ def _normalize(audio: np.ndarray, target_rms: float = 0.08,
     return a.astype(np.float32)
 
 
+def latin_transcript(text: str) -> str:
+    """Keep Roman-script text, punctuation, numbers and symbols in transcripts."""
+    if text.isascii():
+        return text
+    output = []
+    foreign = False
+    rejected = False
+    for char in text:
+        category = unicodedata.category(char)
+        if category.startswith("L"):
+            foreign = "LATIN" not in unicodedata.name(char, "")
+            if foreign:
+                rejected = True
+                if not output or output[-1] != " ":
+                    output.append(" ")
+            else:
+                output.append(char)
+        elif category.startswith("M") and foreign:
+            continue
+        else:
+            output.append(char)
+            foreign = False
+    # Preserve formatting and newlines while removing gaps left by rejected letters.
+    if not rejected:
+        return text
+    cleaned = re.sub(r"[^\S\r\n]+", " ", "".join(output)).strip()
+    return cleaned if any(char.isalnum() for char in cleaned) else ""
+
+
 def correct_words(text: str, corrections: dict[str, str]) -> str:
     # Match whole phrases once, so a replacement cannot trigger another rule.
     words = {k.strip().lower(): v.strip() for k, v in corrections.items() if k.strip() and v.strip()}
@@ -175,20 +205,17 @@ class ASR:
             no_repeat_ngram_size=8, repetition_penalty=1.05,
             hotwords=", ".join(terms) or None)
         text = "".join(s.text for s in segs).strip()
-        return text
+        return latin_transcript(text)
 
 
 def build(cfg) -> ASR:
-    if cfg.model == "moonshine":
-        from .moonshine import MoonshineASR
-        return MoonshineASR(cfg)
+    if cfg.model == "cohere-nano":
+        from .gguf_asr import CohereNanoASR
+        return CohereNanoASR(cfg)
     if cfg.model == "whisper-gguf":
-        from .moonshine import WhisperGGUFASR
+        from .gguf_asr import WhisperGGUFASR
         return WhisperGGUFASR(cfg)
-    if cfg.model == "local-moonshine":
-        from .moonshine import LocalMoonshineASR
-        return LocalMoonshineASR(cfg)
     if cfg.model == "local-whisper-gguf":
-        from .moonshine import LocalWhisperGGUFASR
+        from .gguf_asr import LocalWhisperGGUFASR
         return LocalWhisperGGUFASR(cfg)
     return ASR(cfg)

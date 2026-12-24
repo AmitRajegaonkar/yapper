@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from yapper.config import Config
-from yapper.moonshine import MoonshineASR, MoonshineStream
+from yapper.gguf_asr import GGUFASR, SegmentedStream
 from yapper.recorder import Recorder
 
 
@@ -40,29 +40,29 @@ class AudioSensitivityTests(unittest.TestCase):
         self.assertGreater(max(recorder.meter_levels()), 0)
 
     def test_quiet_audio_reaches_streaming_model_with_gain(self):
-        asr = MoonshineASR(self.cfg)
+        asr = GGUFASR(self.cfg)
         asr._model = FakeModel()
-        stream = MoonshineStream(asr)
+        stream = SegmentedStream(asr)
         stream.feed(self.quiet, self.cfg.sample_rate)
         stream.finish()
         self.assertEqual(stream.result(), "soft speech")
         self.assertGreater(asr._model.peaks[0], 0.02)
 
     def test_silence_does_not_reach_streaming_model(self):
-        asr = MoonshineASR(self.cfg)
+        asr = GGUFASR(self.cfg)
         asr._model = FakeModel()
-        stream = MoonshineStream(asr)
+        stream = SegmentedStream(asr)
         stream.feed(np.zeros(self.cfg.sample_rate, np.float32), self.cfg.sample_rate)
         stream.finish()
         self.assertEqual(stream.result(), "")
         self.assertEqual(asr._model.peaks, [])
 
     def test_soft_speech_decodes_during_a_pause(self):
-        asr = MoonshineASR(self.cfg)
+        asr = GGUFASR(self.cfg)
         asr._model = FakeModel()
         audio = np.concatenate((np.tile(self.quiet, 5),
                                 np.zeros(round(0.4 * self.cfg.sample_rate), np.float32)))
-        stream = MoonshineStream(asr)
+        stream = SegmentedStream(asr)
         stream.feed(audio, self.cfg.sample_rate)
         deadline = time.monotonic() + 1
         while stream.segments == 0 and time.monotonic() < deadline:

@@ -138,8 +138,10 @@ class Recorder:
             return None
         samples = block[:block.size // 7 * 7].reshape(7, -1)
         rms = np.sqrt(np.mean(samples * samples, axis=1))
-        # Keep soft speech visible while still settling to zero in a quiet room.
-        return np.sqrt(np.clip((rms - 0.0008) / 0.05, 0, 1)).round(2).tolist()
+        # Map RMS to a dBFS scale with room for normal and loud speech.
+        # -60 dBFS is the meter floor; only near full scale reaches the top.
+        db = 20 * np.log10(np.maximum(rms, 1e-6))
+        return np.clip((db + 60) / 60, 0, 1).round(2).tolist()
 
     def start(self) -> None:
         self.ensure_open()

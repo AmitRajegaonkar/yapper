@@ -98,7 +98,7 @@ class Controller(QObject):
                 self._target_window = foreground_window()
                 self._target_control = focused_control()
                 self._target_click_time = time.monotonic()
-                if self.cfg.model in ("moonshine", "local-moonshine"):
+                if self.cfg.model == "cohere-nano":
                     normalizer = None
                     if self.cfg.use_cleanup:
                         normalizer = StreamingCleanup(self.cleanup, self.cfg.cleanup_tone,
@@ -241,7 +241,7 @@ class Controller(QObject):
                             normalizer.cancel()
                         self.sig_paste.emit("", target_window, session, 0.0, True)
                         continue
-                from .asr import correct_words, correct_spelling
+                from .asr import correct_words, correct_spelling, latin_transcript
                 text = correct_spelling(text, self.cfg.spelling)
                 raw_text = text
                 cleanup_seconds = 0.0
@@ -270,6 +270,8 @@ class Controller(QObject):
                 if text:
                     text = correct_spelling(text, self.cfg.spelling)
                     text = correct_words(text, self.cfg.corrections)
+                    text = latin_transcript(text)
+                if text:
                     self.sig_paste.emit(text.rstrip() + " " if self.cfg.trailing_space else text,
                                         target_window, session, audio.size / self.cfg.sample_rate, False)
                 if released_at is not None:
@@ -281,6 +283,7 @@ class Controller(QObject):
                                "vad_silence_s": round(live_stream.vad_silence_seconds, 2) if live_stream and live_stream.vad_silence_seconds is not None else None,
                                "cleanup_s": round(cleanup_seconds, 2),
                                "cleanup_wait_s": round(cleanup_wait, 2),
+                               "cleanup_reused_words": normalizer.reused_words if normalizer is not None else 0,
                                "segments": live_stream.segments if live_stream else None}
                     self.sig_timing.emit(metrics)
                     stream_info = (f", segments={live_stream.segments}, ASR audio={live_stream.decoded_audio_seconds:.2f}s, ASR={live_stream.asr_seconds:.2f}s, "
@@ -288,6 +291,8 @@ class Controller(QObject):
                                    + (f", VAD silence={live_stream.vad_silence_seconds:.2f}s" if live_stream.vad_silence_seconds is not None else ", VAD silence=unavailable")
                                    + (", cleanup bypassed" if normalizer is not None and normalizer.bypassed else "")) \
                                   if live_stream is not None else ""
+                    if normalizer is not None and normalizer.reused_words:
+                        stream_info += f", cleanup reused={normalizer.reused_words} words"
                     print(f"[yapper] dictation {audio.size / self.cfg.sample_rate:.1f}s audio, "
                           f"{elapsed:.2f}s after release{stream_info}", flush=True)
                 if session == self._session and not text:
@@ -306,6 +311,12 @@ class Controller(QObject):
         def _run():
             try:
                 self.cleanup.prepare()
+                if self.cfg.cleanup_structure == "lists":
+                    from .list_format import _english_parser
+                    try:
+                        _english_parser()
+                    except (ImportError, OSError) as error:
+                        print(f"[yapper] list parser unavailable: {error}", flush=True)
                 print("[yapper] cleanup model ready", flush=True)
                 self.sig_cleanup_ready.emit(True, "")
             except Exception as e:

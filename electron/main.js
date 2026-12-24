@@ -40,7 +40,7 @@ let barDock = 'bottom';
 let barDisplayId = null;
 let placingOverlay = false;
 let savePositionTimer;
-let status = { state: 'loading', ready: false, model: 'moonshine', language: 'english', modelPath: null, device: '', deviceSetting: 'auto', hotkey: 'ctrl_l', handsfreeHotkey: 'double_ctrl_l', shortcuts: {hold:['ctrl_l'],toggle:['double_ctrl_l'],enter:[]}, shortcutCapture:false, postroll: 0.4, cleanup: false, cleanupStatus: null, cleanupError: '', tone: 'semi-formal', structure: 'lists', context: 'general', cleanupAvailable: true, vocabulary: [], corrections: {}, spelling: {}, devices: [], selected: null, preview: '', previewState: 'idle', previewError: '', timing: null, error: '' };
+let status = { state: 'loading', ready: false, model: 'cohere-nano', language: 'english', modelPath: null, device: '', deviceSetting: 'auto', hotkey: 'ctrl_l', handsfreeHotkey: 'double_ctrl_l', shortcuts: {hold:['ctrl_l'],toggle:['double_ctrl_l'],enter:[]}, shortcutCapture:false, postroll: 0.4, cleanup: false, cleanupStatus: null, cleanupError: '', tone: 'semi-formal', structure: 'lists', context: 'general', cleanupAvailable: true, vocabulary: [], corrections: {}, spelling: {}, devices: [], selected: null, preview: '', previewState: 'idle', previewError: '', timing: null, error: '' };
 
 function send(command) {
   if (bridge && !bridge.killed && bridge.stdin.writable) {
@@ -96,7 +96,6 @@ function handleEvent(event) {
     case 'state':
       if (status.state !== event.state) {
         if (event.state === 'listening') playSound('start');
-        else if (status.state === 'listening' && event.state === 'processing') playSound('end');
       }
       status.state = event.state;
       if (event.state === 'error') status.error = event.error || 'Speech engine error';
@@ -141,6 +140,7 @@ function handleEvent(event) {
         } catch { status.error = 'Could not save dictation history.'; }
       }
       if (event.pasted) {
+        playSound('end');
         clearTimeout(cardTimer);
         if (transcriptCard && !transcriptCard.isDestroyed()) transcriptCard.hide();
       } else {
@@ -295,7 +295,7 @@ function refreshBarVisibility() {
   }
 }
 function osdMenuData() { return {devices:status.devices,selected:status.selected,hasTranscript:!!lastTranscript?.text,
-  lastText:lastTranscript?.text || '',language:status.language,model:status.model}; }
+  lastText:lastTranscript?.text || '',language:status.language,model:status.model,state:status.state}; }
 function sendOsdMenuData() {
   for (const win of [osdMenu,osdMicMenu,osdLanguageMenu]) if (win && !win.isDestroyed() && !win.webContents.isLoading())
     win.webContents.send('yapper:osd-menu-data',osdMenuData());
@@ -672,7 +672,7 @@ ipcMain.handle('setup:complete', (event, choice) => {
   fs.mkdirSync(path.dirname(configFile), { recursive: true });
   let existing = {};
   try { existing = JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch { /* First installation */ }
-  fs.writeFileSync(configFile, JSON.stringify({...existing, version: 2, model: choice.language === 'hinglish' ? 'tiny' : 'moonshine', precision: 'int8', hotkey: choice.hotkey, shortcuts, cleanup_enabled: true, benchmark_pending: true}, null, 2));
+  fs.writeFileSync(configFile, JSON.stringify({...existing, version: 2, model: choice.language === 'hinglish' ? 'tiny' : 'cohere-nano', precision: 'int8', hotkey: choice.hotkey, shortcuts, cleanup_enabled: true, benchmark_pending: true}, null, 2));
   pendingMicLabel = typeof choice.microphoneLabel === 'string' ? choice.microphoneLabel : '';
   profileName = titleCaseName(choice.displayName);
   firstRun = false;
@@ -699,7 +699,7 @@ ipcMain.handle('yapper:choose-workspace', async (event) => {
 });
 ipcMain.handle('yapper:choose-model', async (event, model) => {
   if (event.sender !== settings?.webContents) throw Error('Invalid window');
-  if (!['local-moonshine', 'local-whisper-gguf', 'local-whisper-ct2'].includes(model)) throw Error('Unsupported model type');
+  if (!['local-whisper-gguf', 'local-whisper-ct2'].includes(model)) throw Error('Unsupported model type');
   const folder = model === 'local-whisper-ct2';
   const result = await dialog.showOpenDialog(settings, {
     title: folder ? 'Choose a CTranslate2 Whisper model folder' : 'Choose a speech GGUF model',
