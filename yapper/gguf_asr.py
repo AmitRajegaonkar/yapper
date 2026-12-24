@@ -5,6 +5,7 @@ import numpy as np
 import av
 import threading
 import sys
+import re
 from queue import SimpleQueue
 from pathlib import Path
 from .download import download
@@ -28,19 +29,35 @@ class SpeechGate:
         self.preroll = np.zeros(0, np.float32)
         self.hangover = 0
         self.silent_samples = 0
+        self.discarded_samples = 0
+        self.speech_frames = 0
+        self.noise_rms = 0.0005
+        self.gain = 1.0
 
     def feed(self, audio: np.ndarray) -> list[np.ndarray]:
         self.buffer = np.concatenate((self.buffer, audio))
         output = []
         while self.buffer.size >= 512:
             frame, self.buffer = self.buffer[:512].copy(), self.buffer[512:]
-            model_input = np.concatenate((self.context, frame.reshape(1, -1)), axis=1)
+            rms = float(np.sqrt(np.mean(frame ** 2)))
+            # Boost quiet speech for detection only. Retain untouched audio for ASR.
+            target = min(8.0, max(1.0, 0.025 / max(rms, 0.001))) if rms > 2 * self.noise_rms else 1.0
+            self.gain = 0.8 * self.gain + 0.2 * target
+            detection = np.clip(frame * self.gain, -0.99, 0.99)
+            model_input = np.concatenate((self.context, detection.reshape(1, -1)), axis=1)
             probability, self.h, self.c = self.session.run(None, {"input": model_input, "h": self.h, "c": self.c})
-            self.context = frame[-64:].reshape(1, -1).copy()
-            is_speech = float(probability.reshape(-1)[0]) >= 0.3
+            self.context = detection[-64:].reshape(1, -1).copy()
+            score = float(probability.reshape(-1)[0])
+            is_speech = score >= (0.25 if rms > 3 * self.noise_rms else 0.35)
+            # Once speech is established, retain a quiet voiced stretch that
+            # remains clearly above the learned noise floor even if VAD dips.
+            energy_continuation = self.hangover and rms > max(0.0005, 4 * self.noise_rms)
             if not is_speech:
                 self.silent_samples += frame.size
-            if is_speech:
+                if score < 0.1 and not self.hangover:
+                    self.noise_rms = 0.98 * self.noise_rms + 0.02 * rms
+            if is_speech or energy_continuation:
+                self.speech_frames += 1
                 if self.preroll.size:
                     output.append(self.preroll)
                     self.preroll = np.zeros(0, np.float32)
@@ -50,12 +67,17 @@ class SpeechGate:
                 self.hangover -= 1
                 output.append(frame)
             else:
-                self.preroll = np.concatenate((self.preroll, frame))[-4096:]
+                joined = np.concatenate((self.preroll, frame))
+                self.discarded_samples += max(0, joined.size - 4096)
+                self.preroll = joined[-4096:]
         return output
 
     def finish(self) -> np.ndarray:
         # Keep the final partial frame whenever speech was recently detected.
-        return self.buffer if self.hangover else np.zeros(0, np.float32)
+        if self.hangover:
+            return self.buffer
+        self.discarded_samples += self.preroll.size + self.buffer.size
+        return np.zeros(0, np.float32)
 
 
 def _runtime_warning(level: int, message: str) -> None:
@@ -97,11 +119,19 @@ class GGUFASR:
 
         rate = self.cfg.sample_rate
         options = self._recognition_options()
+        confidence = None
 
         def run(samples):
+            nonlocal confidence
+            confidence = None
             with self._inference_lock:
                 with self._model.session() as session:
-                    return session.run(np.ascontiguousarray(_normalize(samples), dtype=np.float32), **options).text.strip()
+                    result = session.run(np.ascontiguousarray(_normalize(samples), dtype=np.float32), **options)
+                    scores = [token.p for token in getattr(result, 'tokens', ())
+                              if token.text.strip() and 0 < token.p <= 1]
+                    if len(scores) >= 3:
+                        confidence = float(np.median(scores))
+                    return result.text.strip()
 
         def recover(samples, split=True):
             try:
@@ -125,7 +155,23 @@ class GGUFASR:
                     print(f"[yapper] {self.source} decode incomplete after retry; retaining available transcript", flush=True)
                     return partial or retry_text
 
-        return latin_transcript(recover(audio))
+        raw = recover(audio)
+        cleaned = latin_transcript(raw)
+        original_confidence = confidence
+        script_error = bool(raw and cleaned != raw)
+        low_confidence = confidence is not None and confidence < 0.25
+        if script_error or low_confidence or (not cleaned and audio.size >= rate // 2 and
+                                               float(np.sqrt(np.mean(audio ** 2))) >= 0.002):
+            # Retry only suspicious output, with context at the edges.
+            try:
+                retry = latin_transcript(recover(np.pad(audio, (rate // 5, rate // 5))))
+            except Exception as exc:
+                print(f"[yapper] optional speech retry failed: {exc}", flush=True)
+                return cleaned
+            improved = original_confidence is not None and confidence is not None and confidence > original_confidence + 0.05
+            if retry and (not cleaned or (script_error and len(retry.split()) >= len(cleaned.split())) or improved):
+                cleaned = retry
+        return cleaned
 
     def transcribe(self, audio: np.ndarray) -> str:
         if audio is None or audio.size == 0:
@@ -162,6 +208,7 @@ class SegmentedStream:
         self.wait_seconds = 0.0
         self.asr_seconds = 0.0
         self.vad_silence_seconds = None
+        self.vad_removed_seconds = None
         self.decoded_audio_seconds = 0.0
         self.segments = 0
         threading.Thread(target=self._run, daemon=True).start()
@@ -202,9 +249,12 @@ class SegmentedStream:
             except Exception as exc:
                 print(f"[yapper] Silero VAD unavailable; using volume detection: {exc}", flush=True)
 
-        def process(audio: np.ndarray, *, pause: bool = False) -> None:
+        overlap = np.zeros(0, np.float32)
+
+        def process(audio: np.ndarray, *, pause: bool = False, replace_tail: bool = False) -> None:
             nonlocal last_audio
-            active = np.flatnonzero(np.abs(audio) >= silence_peak)
+            threshold = min(silence_peak, 0.0005) if gate is not None else silence_peak
+            active = np.flatnonzero(np.abs(audio) >= threshold)
             if not active.size:
                 return
             # Keep quiet consonants and word boundaries adjacent to voiced audio.
@@ -217,6 +267,30 @@ class SegmentedStream:
             self.asr_seconds += time.perf_counter() - started
             result = correct_spelling(raw, self.asr.cfg.spelling)
             if result:
+                if replace_tail and parts:
+                    # Retain the earlier decode unless the retry preserves its words.
+                    old = re.findall(r"\w+", parts[-1].casefold())
+                    new = re.findall(r"\w+", result.casefold())
+                    if new[:len(old)] != old or len(new) <= len(old):
+                        return
+                    parts.pop()
+                    self.segments -= 1
+                elif overlap.size and parts:
+                    # Only deduplicate at an artificial audio overlap, and require
+                    # two matching words to avoid deleting intentional repetitions.
+                    old = parts[-1].split()
+                    new = result.split()
+                    for count in range(min(5, len(old), len(new)), 1, -1):
+                        if [w.casefold().strip('.,!?;:') for w in old[-count:]] == [w.casefold().strip('.,!?;:') for w in new[:count]]:
+                            result = ' '.join(new[count:])
+                            break
+                    if not result:
+                        return
+                if (parts and len(parts[-1]) > 1 and result[0].islower() and parts[-1].endswith('.') and
+                        not re.search(r'\b(?:[A-Za-z]{1,2}|Mr|Mrs|Dr|Prof|etc|vs)\.$', parts[-1], re.I)):
+                    # A lowercase continuation suggests the previous period was
+                    # inserted at a segment boundary rather than a sentence end.
+                    parts[-1] = parts[-1][:-1]
                 parts.append(result)
                 last_audio = audio
                 self.segments += 1
@@ -224,13 +298,14 @@ class SegmentedStream:
                     self.normalizer.submit(" ".join(parts))
 
         def add(samples: np.ndarray) -> None:
-            nonlocal pending
+            nonlocal pending, overlap
             if not samples.size:
                 return
             pending = np.concatenate((pending, samples.astype(np.float32, copy=False)))
             # Retain a short pre-roll while the microphone is quiet, even during
             # a long thinking pause. Keep the recorder's original audio intact.
-            if pending.size > edge_padding and float(np.abs(pending).max()) < silence_peak:
+            threshold = min(silence_peak, 0.0005) if gate is not None else silence_peak
+            if pending.size > edge_padding and float(np.abs(pending).max()) < threshold:
                 pending = pending[-edge_padding:].copy()
                 return
             # Start decoding completed phrases early, including short dictations.
@@ -242,8 +317,9 @@ class SegmentedStream:
                 speech = pending[:-pause_samples]
                 speech_rms = float(np.sqrt(np.mean(speech ** 2)))
                 tail_rms = float(np.sqrt(np.mean(tail ** 2)))
-                if speech_rms > 0.002 and tail_rms < max(0.0015, speech_rms * 0.18):
-                    process(pending, pause=True)
+                if speech_rms > threshold / 2 and tail_rms < max(threshold / 2, speech_rms * 0.18):
+                    process(np.concatenate((overlap, pending)), pause=True)
+                    overlap = np.zeros(0, np.float32)
                     pending = np.zeros(0, np.float32)
                     return
             # Continuous speech: cut near the quietest 100 ms in the last 2 s.
@@ -258,7 +334,9 @@ class SegmentedStream:
                 if pending.size < 9 * rate_out and quiet_rms > max(0.0015, full_rms * 0.25):
                     return
                 cut = quietest + step // 2
-                process(pending[:cut], pause=quiet_rms <= max(0.0015, full_rms * 0.25))
+                natural = quiet_rms <= max(threshold / 2, full_rms * 0.25)
+                process(np.concatenate((overlap, pending[:cut])), pause=natural)
+                overlap = np.zeros(0, np.float32) if natural else pending[max(0, cut - round(0.4 * rate_out)):cut].copy()
                 pending = pending[cut:].copy()
 
         def add_captured(samples: np.ndarray) -> None:
@@ -299,16 +377,17 @@ class SegmentedStream:
             if gate is not None:
                 add(gate.finish())
                 self.vad_silence_seconds = gate.silent_samples / rate_out
+                self.vad_removed_seconds = gate.discarded_samples / rate_out
             # A tiny trailing piece is better decoded with the preceding context.
-            if pending.size and last_audio is not None and pending.size < round(0.7 * rate_out):
-                if float(np.abs(pending).max()) >= self.asr.cfg.silence_peak:
-                    pending = np.concatenate((last_audio, pending))
-                    parts.pop()
-                    self.segments -= 1
-                else:
-                    pending = np.zeros(0, np.float32)
-            if pending.size:
-                process(pending)
+            if pending.size and last_audio is not None and pending.size < round(0.7 * rate_out) and not overlap.size:
+                threshold = min(silence_peak, 0.0005) if gate is not None else silence_peak
+                if float(np.abs(pending).max()) >= threshold:
+                    before = last_audio
+                    process(np.concatenate((last_audio, pending)), replace_tail=True)
+                    if last_audio is before:
+                        process(pending)
+            elif pending.size:
+                process(np.concatenate((overlap, pending)))
             self._text = " ".join(parts).strip()
         except Exception as e:
             self._error = e
@@ -337,7 +416,12 @@ class CohereNanoASR(GGUFASR):
         return path
 
     def _recognition_options(self) -> dict:
-        return {"language": "en", "transcript_style": "verbatim", "timestamps": "none"}
+        options = {"language": "en", "transcript_style": "verbatim", "timestamps": "none"}
+        if self._model.supports("vocabulary"):
+            terms = list(dict.fromkeys([*self.cfg.vocabulary, *self.cfg.spelling.values()]))[:20]
+            if terms:
+                options["vocabulary"] = terms
+        return options
 
 
 class WhisperGGUFASR(GGUFASR):

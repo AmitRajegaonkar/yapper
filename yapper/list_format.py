@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from difflib import SequenceMatcher
 from functools import lru_cache
 
 
@@ -14,6 +15,50 @@ _ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", 
 
 def tokens(text: str) -> list[str]:
     return [word.casefold().replace("’", "'") for word in _TOKEN.findall(text)]
+
+
+_CONTRACTIONS = {"can't": "can not", "cannot": "can not", "won't": "will not",
+                 "i'm": "i am", "it's": "it is", "that's": "that is", "there's": "there is",
+                 "gonna": "going to", "wanna": "want to", "gotta": "got to"}
+_NEGATION = {"not", "never", "no", "neither", "nor", "without"}
+_PROTECTED = re.compile(r"`[^`\n]+`|\b[A-Z]{2,}[A-Z0-9]*\b|\b\w+(?:\+\+|#)|https?://[^\s]+|\b[\w-]+\.[\w-]+\b")
+_REPAIR_WORDS = re.compile(r"\b(?:sorry|actually|I mean|I meant|make that|scratch that|correction|instead)\b", re.I)
+
+
+def _comparison_words(text: str) -> list[str]:
+    from .developer import NUMBER_PATTERN, number
+    text = text.lower().replace('’', "'")
+    text = re.sub(r"\b(?:" + "|".join(map(re.escape, _CONTRACTIONS)) + r")\b",
+                  lambda match: _CONTRACTIONS[match.group()], text)
+    text = re.sub(r"\b(\w+)n't\b", r"\1 not", text)
+    text = re.sub(r"\b(\w+)'(re|ve|ll)\b", lambda match: match[1] + ' ' + {'re': 'are', 've': 'have', 'll': 'will'}[match[2]], text)
+    text = re.sub(NUMBER_PATTERN, lambda match: number(match.group()) or match.group(), text, flags=re.I)
+    return [word for word in tokens(text) if word not in _FILLERS | {'hmm', 'uhh', 'umm', 'er'}]
+
+
+def preserve_prose(source: str, proposed: str) -> str:
+    """Reject suspicious normalization while allowing contractions and filler removal."""
+    original, edited = _comparison_words(source), _comparison_words(proposed)
+    if not original:
+        return proposed if not edited else source
+    if not edited:
+        return source
+    repairs = bool(_REPAIR_WORDS.search(source))
+    # Numeric values and negation must be preserved, unless an explicit repair
+    # removes a previously spoken value. Never accept a newly invented value.
+    for guard, allow_repair in ((lambda word: bool(re.search(r'\d', word)), True),
+                                (lambda word: word in _NEGATION, False)):
+        before, after = [w for w in original if guard(w)], [w for w in edited if guard(w)]
+        if before != after:
+            remaining = iter(before)
+            if not repairs or not allow_repair or not all(any(w == value for w in remaining) for value in after):
+                return source
+    if any(literal.casefold() not in proposed.casefold() for literal in _PROTECTED.findall(source)):
+        return source
+    matcher = SequenceMatcher(None, original, edited, autojunk=False)
+    if matcher.ratio() < (0.55 if repairs else 0.78):
+        return source
+    return proposed
 
 
 @lru_cache(maxsize=1)
@@ -41,9 +86,11 @@ def grammatical_list(text: str) -> str | None:
         items = sorted([head, *head.conjuncts], key=lambda token: token.i)
         # The parser sometimes attaches the first noun phrase to the shared
         # governing verb separately, especially with technical names/numbers.
-        if len(items) == 2 and head.head != head:
-            siblings = [t for t in head.head.children if t.i < head.i and
-                        t.pos_ == head.pos_ and t.dep_ != 'conj']
+        if len(items) == 2:
+            candidates = head.head.children if head.head != head else doc[:head.i]
+            siblings = [t for t in candidates if t.i < head.i and
+                        t.pos_ == head.pos_ and t.dep_ != 'conj' and
+                        any(token.text == ',' for token in doc[t.i:head.i])]
             if siblings:
                 items.insert(0, siblings[-1])
         if len(items) < 3:
@@ -57,7 +104,8 @@ def grammatical_list(text: str) -> str | None:
                 token = stack.pop()
                 members.append(token)
                 stack.extend(child for child in token.children
-                             if child.i not in item_ids and child.dep_ not in ('cc', 'punct'))
+                             if child.i not in item_ids and child.dep_ not in ('cc', 'punct')
+                             and not any(member.i in item_ids - {item.i} for member in child.subtree))
             start, end = min(t.i for t in members), max(t.i for t in members) + 1
             spans.append(doc[start:end])
         if not all(spans[i].end <= spans[i + 1].start for i in range(len(spans) - 1)):
@@ -96,7 +144,23 @@ def validate_and_number(source: str, proposed: str) -> str:
         fallback = grammatical_list(candidate)
         if fallback:
             return fallback
-        return proposed
+        # A long dictation can contain both prose and one or more clear lists.
+        if ',' in candidate and '\n' not in candidate:
+            try:
+                sentences = list(_english_parser()(candidate).sents)
+            except (ImportError, OSError):
+                sentences = []
+            if len(sentences) > 1:
+                formatted = [grammatical_list(sentence.text) for sentence in sentences]
+                if any(formatted):
+                    pieces = []
+                    for sentence, result in zip(sentences, formatted):
+                        if result:
+                            pieces.append('\n\n' + result + '\n\n')
+                        else:
+                            pieces.append(sentence.text + ' ')
+                    return ''.join(pieces).strip()
+        return preserve_prose(source, proposed)
 
     expected = []
     boundaries = {}

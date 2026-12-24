@@ -66,6 +66,8 @@ class Recorder:
         self._stream: sd.InputStream | None = None
         self._capture_rate = sample_rate
         self._channels = 1
+        self._capture_errors = 0
+        self._clipped_samples = 0
         self.on_block = None  # callback(block, capture_rate), called only while capturing
 
     @staticmethod
@@ -122,11 +124,21 @@ class Recorder:
                            + "; ".join(errors))
 
     def _callback(self, indata, frames, time_info, status):
-        block = indata.mean(axis=1).astype(np.float32) if self._channels > 1 else indata.copy().reshape(-1)
+        if self._channels > 1:
+            block = indata.mean(axis=1)
+            channel_power = np.mean(indata ** 2, axis=0)
+            # Avoid cancellation and dilution when only one channel contains speech.
+            if np.mean(block ** 2) < 0.55 * float(channel_power.max()):
+                block = indata[:, int(channel_power.argmax())]
+            block = block.astype(np.float32, copy=True)
+        else:
+            block = indata.copy().reshape(-1)
         with self._lock:
             (self._chunks if self._capturing else self._preroll).append(block)
             if self._capturing:
                 self._meter_block = block
+                self._capture_errors += int(bool(status))
+                self._clipped_samples += int(np.count_nonzero(np.abs(block) >= 0.999))
             if self._capturing and self.on_block is not None:
                 self.on_block(block, self._capture_rate)
 
@@ -143,12 +155,25 @@ class Recorder:
         db = 20 * np.log10(np.maximum(rms, 1e-6))
         return np.clip((db + 60) / 60, 0, 1).round(2).tolist()
 
+    def tail_active(self) -> bool:
+        """Check for sustained speech near the end of the capture tail."""
+        with self._lock:
+            recent = self._chunks[-12:]
+        if len(recent) < 3:
+            return False
+        levels = [float(np.sqrt(np.mean(block ** 2))) for block in recent if block.size]
+        if len(levels) < 3:
+            return False
+        floor = float(np.percentile(levels[:-2], 20))
+        return min(levels[-2:]) > max(0.003, floor * 2.5)
+
     def start(self) -> None:
         self.ensure_open()
         with self._lock:
             self._chunks = list(self._preroll)
             self._preroll.clear()
             self._meter_block = None
+            self._capture_errors = self._clipped_samples = 0
             self._capturing = True
             if self.on_block is not None:
                 for block in self._chunks:
@@ -160,6 +185,9 @@ class Recorder:
             self._meter_block = None
             chunks, self._chunks = self._chunks, []
             self.on_block = None
+            capture_errors, clipped = self._capture_errors, self._clipped_samples
+        if capture_errors or clipped:
+            print(f"[yapper] microphone quality: callback errors={capture_errors}, clipped samples={clipped}", flush=True)
         audio = np.concatenate(chunks).astype(np.float32) if chunks else np.zeros(0, np.float32)
         if audio.size and self._capture_rate != self.sample_rate:
             frame = av.AudioFrame.from_ndarray(audio.reshape(1, -1), format="fltp", layout="mono")

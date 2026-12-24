@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from yapper.cleanup import Cleanup, SYSTEM_PROMPT
-from yapper.list_format import validate_and_number
+from yapper.list_format import validate_and_number, preserve_prose
 
 
 class S1MiniFormattingTests(unittest.TestCase):
@@ -70,6 +70,21 @@ class S1MiniFormattingTests(unittest.TestCase):
     def test_invalid_control_is_rejected(self):
         with self.assertRaises(ValueError):
             Cleanup().apply('some words', structure='unknown')
+
+    def test_prose_protects_values_and_meaning(self):
+        source = 'Do not deploy C++ version 17 to the server.'
+        for edited in ('Do deploy C++ version 17 to the server.',
+                       'Do not deploy C++ version 18 to the server.',
+                       'Do not deploy Python version 17 to the server.', ''):
+            self.assertEqual(preserve_prose(source, edited), source)
+        self.assertEqual(preserve_prose('Um, I cannot attend at three.', "I can't attend at 3."), "I can't attend at 3.")
+
+    def test_list_inside_longer_dictation(self):
+        raw = 'The trip starts tomorrow. We need milk, bread, and oil. I will drive home.'
+        output = validate_and_number(raw, raw)
+        self.assertIn('1. Milk\n2. Bread\n3. Oil', output)
+        self.assertIn('The trip starts tomorrow.', output)
+        self.assertIn('I will drive home.', output)
 
 
 if __name__ == '__main__':

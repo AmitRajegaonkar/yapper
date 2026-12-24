@@ -7,6 +7,7 @@ from __future__ import annotations
 import threading
 import time
 import sys
+import re
 from queue import SimpleQueue
 
 import numpy as np
@@ -147,9 +148,12 @@ class Controller(QObject):
                 self._live_stream = None
         self.sig_state.emit("idle")
 
-    def _finalize(self, session: int) -> None:
+    def _finalize(self, session: int, extended: bool = False) -> None:
         with self._mic_lock:
             if session != self._session or not self.recorder.recording:
+                return
+            if not extended and self.cfg.postroll_s > 0 and self.recorder.tail_active():
+                threading.Timer(0.2, self._finalize, args=(session, True)).start()
                 return
             audio = self.recorder.stop()
             live_stream, self._live_stream = self._live_stream, None
@@ -158,7 +162,8 @@ class Controller(QObject):
             if live_stream is not None:
                 live_stream.finish()
         too_short = audio.size < self.cfg.min_seconds * self.cfg.sample_rate
-        silent = audio.size == 0 or float(np.abs(audio).max()) < self.cfg.silence_peak
+        threshold = min(self.cfg.silence_peak, 0.0005) if live_stream is not None else self.cfg.silence_peak
+        silent = audio.size == 0 or float(np.abs(audio).max()) < threshold
         if too_short or silent:
             if live_stream is not None and live_stream.normalizer is not None:
                 live_stream.normalizer.cancel()
@@ -263,6 +268,15 @@ class Controller(QObject):
                         print(f"[yapper] cleanup failed; using raw transcript: {e}", flush=True)
                     cleanup_seconds = time.perf_counter() - started
                     cleanup_wait = cleanup_seconds
+                # Personal vocabulary is authoritative. If cleanup loses an
+                # explicitly saved term, preserve the recognized transcript.
+                for term in {*self.cfg.vocabulary, *self.cfg.spelling.values()}:
+                    if not term.strip():
+                        continue
+                    pattern = rf"(?<!\w){re.escape(term)}(?!\w)"
+                    if len(re.findall(pattern, raw_text, re.I)) > len(re.findall(pattern, text, re.I)):
+                        text = raw_text
+                        break
                 if self.cfg.developer_mode:
                     from .developer import DEFAULT_TERMS, finalize
                     pack = DEFAULT_TERMS if self.cfg.developer_terms is None else self.cfg.developer_terms
@@ -281,6 +295,7 @@ class Controller(QObject):
                                "asr_s": round(live_stream.asr_seconds, 2) if live_stream else None,
                                "asr_audio_s": round(live_stream.decoded_audio_seconds, 2) if live_stream else None,
                                "vad_silence_s": round(live_stream.vad_silence_seconds, 2) if live_stream and live_stream.vad_silence_seconds is not None else None,
+                               "vad_removed_s": round(live_stream.vad_removed_seconds, 2) if live_stream and live_stream.vad_removed_seconds is not None else None,
                                "cleanup_s": round(cleanup_seconds, 2),
                                "cleanup_wait_s": round(cleanup_wait, 2),
                                "cleanup_reused_words": normalizer.reused_words if normalizer is not None else 0,
@@ -293,6 +308,8 @@ class Controller(QObject):
                                   if live_stream is not None else ""
                     if normalizer is not None and normalizer.reused_words:
                         stream_info += f", cleanup reused={normalizer.reused_words} words"
+                    if live_stream is not None and live_stream.vad_removed_seconds is not None:
+                        stream_info += f", VAD removed={live_stream.vad_removed_seconds:.2f}s"
                     print(f"[yapper] dictation {audio.size / self.cfg.sample_rate:.1f}s audio, "
                           f"{elapsed:.2f}s after release{stream_info}", flush=True)
                 if session == self._session and not text:
@@ -311,6 +328,10 @@ class Controller(QObject):
         def _run():
             try:
                 self.cleanup.prepare()
+                # Warm actual decoding as well as loading the server, so the
+                # first real dictation does not pay all of the initialization cost.
+                self.cleanup.apply("I am ready.", self.cfg.cleanup_tone,
+                                   structure=self.cfg.cleanup_structure, context=self.cfg.cleanup_context)
                 if self.cfg.cleanup_structure == "lists":
                     from .list_format import _english_parser
                     try:

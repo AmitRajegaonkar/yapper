@@ -40,6 +40,7 @@ let barDock = 'bottom';
 let barDisplayId = null;
 let placingOverlay = false;
 let savePositionTimer;
+let monitorFollowTimer;
 let status = { state: 'loading', ready: false, model: 'cohere-nano', language: 'english', modelPath: null, device: '', deviceSetting: 'auto', hotkey: 'ctrl_l', handsfreeHotkey: 'double_ctrl_l', shortcuts: {hold:['ctrl_l'],toggle:['double_ctrl_l'],enter:[]}, shortcutCapture:false, postroll: 0.4, cleanup: false, cleanupStatus: null, cleanupError: '', tone: 'semi-formal', structure: 'lists', context: 'general', cleanupAvailable: true, vocabulary: [], corrections: {}, spelling: {}, devices: [], selected: null, preview: '', previewState: 'idle', previewError: '', timing: null, error: '' };
 
 function send(command) {
@@ -234,12 +235,23 @@ function dockPosition(area, dock, width, height) {
 function positionOverlay() {
   if (!overlay || overlay.isDestroyed()) return;
   clearTimeout(savePositionTimer);
-  const display = screen.getAllDisplays().find(item => item.id === barDisplayId) || screen.getPrimaryDisplay();
+  const display = screen.getAllDisplays().find(item => item.id === barDisplayId) || screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  barDisplayId = display.id;
   const [width, height] = overlay.getSize();
   const [x, y] = dockPosition(display.workArea, barDock, width, height);
   placingOverlay = true;
   overlay.setPosition(x, y);
   placingOverlay = false;
+}
+
+function followCursorMonitor() {
+  if (!overlay || overlay.isDestroyed() || overlayDrag || dockGuides.length) return;
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  if (display.id === barDisplayId) return;
+  closeOsdMenu();
+  barDisplayId = display.id;
+  positionOverlay();
+  positionTranscriptCard();
 }
 
 function resizeOverlay() {
@@ -490,6 +502,7 @@ function createOverlay() {
       hideDockGuides();
     }, 180);
   });
+  barDisplayId = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id;
   positionOverlay();
   refreshBarVisibility();
 }
@@ -631,6 +644,9 @@ app.whenReady().then(() => {
   updateTray();
   if (!firstRun) startBridge();
   screen.on('display-metrics-changed', positionOverlay);
+  screen.on('display-added', followCursorMonitor);
+  screen.on('display-removed', followCursorMonitor);
+  monitorFollowTimer = setInterval(followCursorMonitor, 150);
 });
 
 app.on('window-all-closed', () => {});
@@ -899,6 +915,7 @@ ipcMain.on('yapper:osd-menu-action',(event,action,value)=>{
 
 app.on('before-quit', () => {
   quitting = true;
+  clearInterval(monitorFollowTimer);
   hideDockGuides();
   closeOsdMenu();
   history?.close();

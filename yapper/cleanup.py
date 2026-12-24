@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .models import CACHE
 from .download import download
-from .list_format import validate_and_number
+from .list_format import preserve_prose, validate_and_number
 
 MODEL_NAME = "s1-mini-q4_k_m.gguf"
 MODEL = CACHE / MODEL_NAME
@@ -184,7 +184,7 @@ class Cleanup:
             proposed = text
         if structure == "lists":
             return validate_and_number(text, proposed)
-        return proposed
+        return preserve_prose(text, proposed)
 
     def close(self) -> None:
         with self._lock:
@@ -198,7 +198,8 @@ class Cleanup:
                 self._port = None
 
 
-_REPAIR = re.compile(r"\b(?:sorry|actually|rather|instead|wait|correction|I mean|make that|scratch that|I meant|no,?)\b", re.I)
+_REPAIR = re.compile(r"\b(?:sorry|actually|rather|instead|wait|correction|I mean|make that|scratch that|I meant|"
+                     r"(?:change|replace) (?:that|it|the previous)|cancel that|forget that|I was wrong|no,?)\b", re.I)
 _CONTINUATION = re.compile(
     r"(?:\d+[.)]?\s|(?:(?:I|we|you|he|she|they|it)\s+(?:also|then|still)\b)|"
     r"(?:and|or|but|also|then|plus|including|first|second|third|fourth|fifth|"

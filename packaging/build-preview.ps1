@@ -33,7 +33,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Failed to compile uninstaller.' }
 if ($IncludePersonalFonts) {
     Copy-Item 'assets\main_font.otf', 'assets\Bethany_Elingston.otf' (Join-Path $app 'assets')
 }
-[IO.File]::WriteAllText((Join-Path $app 'package.json'), '{"name":"yapper","version":"1.0.0","main":"electron/main.js"}')
+[IO.File]::WriteAllText((Join-Path $app 'package.json'), '{"name":"yapper","version":"2.1.0","main":"electron/main.js"}')
 
 $mainPath = Join-Path $app 'electron\main.js'
 $main = [IO.File]::ReadAllText($mainPath)

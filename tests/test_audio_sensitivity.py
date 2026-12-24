@@ -39,6 +39,12 @@ class AudioSensitivityTests(unittest.TestCase):
         recorder._meter_block = self.quiet
         self.assertGreater(max(recorder.meter_levels()), 0)
 
+    def test_stereo_phase_cancellation_is_avoided(self):
+        recorder = Recorder(self.cfg.sample_rate)
+        recorder._channels = 2
+        recorder._callback(np.column_stack((self.quiet, -self.quiet)), len(self.quiet), None, False)
+        self.assertGreater(float(np.abs(recorder._preroll[-1]).max()), 0.004)
+
     def test_quiet_audio_reaches_streaming_model_with_gain(self):
         asr = GGUFASR(self.cfg)
         asr._model = FakeModel()

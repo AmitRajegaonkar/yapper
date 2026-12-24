@@ -1,7 +1,7 @@
 import {useState,useRef} from 'react'
 import {ArrowDown, AudioLines, BookOpen, CalendarDays, ChartNoAxesColumn, ClipboardPaste, Copy, Flame, House, Languages, LockKeyhole, Menu, Mic, PenLine, Plus, Search, Settings, Sparkles, Trash2, X, Gauge, Keyboard, MousePointer2} from 'lucide-react'
 
-const links = {download:'https://github.com/AmitRajegaonkar/yapper/releases/download/version_1.1/Yapper-Setup.exe', github:'https://github.com/AmitRajegaonkar/yapper', contact:'#contact', privacy:'#privacy'}
+const links = {download:'https://github.com/AmitRajegaonkar/yapper/releases/latest/download/Yapper-Setup.exe', github:'https://github.com/AmitRajegaonkar/yapper', contact:'#contact', privacy:'#privacy'}
 const nav = [['Features','features'],['How it works','how'],['FAQ','faq']]
 const features = [
   [LockKeyhole,'Private by design','Speech recognition runs on your PC. Once your models are installed, you can dictate offline and your audio stays on your device.'],
